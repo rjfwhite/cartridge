@@ -2,7 +2,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ["web/**", "js/**", "cartridges/*/site/**", ".github/workflows/pages.yml"]
+    paths: ["web/**", "js/**", "cartridges/*/site/**", "cartridges/common/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +31,10 @@ jobs:
             mkdir -p "site/$d"
             cp -R "$d/." "site/$d/"
           done
+          # shared runtime (three.js, crowd renderer, character GLBs) that
+          # sumo and shieldwall import as ../../common/
+          mkdir -p site/cartridges/common
+          cp -R cartridges/common/. site/cartridges/common/
           # the gallery doubles as the root page (its site list is repo-relative)
           sed 's|"../cartridges/|"./cartridges/|g' web/index.html > site/index.html
           touch site/.nojekyll
