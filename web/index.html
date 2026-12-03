@@ -348,17 +348,22 @@
 // works both at "/" (nginx serves /web/index.html) and at .../web/index.html
 const ROOT = location.pathname.includes("/web/") ? "../" : "./";
 
+// networked demos need the arcade, which runs on the live server over plain
+// http. An https page (GitHub Pages) can neither iframe http nor open ws://,
+// so there those demos open on the live server in a new tab instead.
+const offsite = d => location.protocol === "https:" && !!d.live;
+
 const DEMOS = [
-  { id:"shieldwall", cat:"games", name:"SHIELDWALL", bots:true,
+  { id:"shieldwall", live:"http://shieldwall.153.92.221.49.nip.io/?room=thefield", cat:"games", name:"SHIELDWALL", bots:true,
     href:"cartridges/shieldwall/site/?room=thefield", thumb:"shieldwall.jpg",
     desc:"1000 vs 1000 on one field — a standing army of 1999 war bots holds the line; take the last slot and join the push." },
-  { id:"pilldriver", cat:"games", name:"PILLDRIVER", bots:true,
+  { id:"pilldriver", live:"http://pilldriver.153.92.221.49.nip.io/?room=botmatch", cat:"games", name:"PILLDRIVER", bots:true,
     href:"cartridges/sumo/site/?room=botmatch", thumb:"pilldriver.jpg",
     desc:"Capsule sumo on a floor that falls away — 1000 crates, rounds, kill feed. Two bots wander the botmatch room; shove them into the void." },
-  { id:"orbs", cat:"games", name:"ORBS", bots:true,
+  { id:"orbs", live:"http://153.92.221.49/cartridges/lua/site/", cat:"games", name:"ORBS", bots:true,
     href:"cartridges/lua/site/", thumb:"orbs.jpg",
     desc:"Last orb standing on a shrinking disc — the whole game is Lua 5.4 running inside a zero-import wasm cartridge. Six bots keep the disc busy." },
-  { id:"box3d-online", cat:"physics", name:"Box3D — networked",
+  { id:"box3d-online", live:"http://153.92.221.49/cartridges/box3d/site/", cat:"physics", name:"Box3D — networked",
     href:"cartridges/box3d/site/", thumb:"box3d-online.jpg",
     desc:"214 rigid bodies over a real network: the arcade seals input frames, every tab verifies its hashes and late-joins via snapshot transfer." },
   { id:"box3d-local", cat:"physics", name:"Box3D — prediction & rollback",
@@ -384,10 +389,11 @@ function card(d) {
   const a = document.createElement("a");
   a.className = "demo"; a.dataset.id = d.id;
   a.href = "#" + d.id;
+  if (offsite(d)) { a.href = d.live; a.target = "_blank"; a.rel = "noopener"; }
   a.innerHTML =
     `<img loading="lazy" src="${ROOT}web/thumbs/${d.thumb}" alt="">` +
     `<div class="cap"><b>${d.name}</b>` +
-    (d.bots ? `<span class="badge live">bots live</span>` : `<span class="badge">${d.cat === "games" || d.id.includes("online") ? "networked" : "local"}</span>`) +
+    (d.bots ? `<span class="badge live">bots live${offsite(d) ? " ↗" : ""}</span>` : `<span class="badge">${d.cat === "games" || d.id.includes("online") ? "networked" : "local"}</span>`) +
     `</div>`;
   return a;
 }
@@ -446,6 +452,9 @@ function show() {
     $("barLive").style.display = "none";
     $("barOpen").style.display = "none";
     document.title = "cartridge — deterministic WASM simulations";
+  } else if (offsite(d)) {
+    location.replace(d.live); // deep link to a networked demo from https
+    return;
   } else {
     welcome.style.display = "none"; frame.style.display = "block";
     const url = ROOT + d.href;

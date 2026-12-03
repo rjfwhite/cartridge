@@ -2,6 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+// GitHub Pages is static and https-only: there is no arcade behind it, and an
+// https page may not open ws://. Networked play lives on the arcade server.
+if (location.hostname.endsWith("github.io")) location.replace("http://pilldriver.153.92.221.49.nip.io/" + location.search);
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0a0d10">
 <meta name="description" content="Capsule sumo on a floor that falls away — 1000 crates, rounds, kill feed. Every browser runs the full deterministic sim.">

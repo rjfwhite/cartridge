@@ -2,6 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+// GitHub Pages is static and https-only: there is no arcade behind it, and an
+// https page may not open ws://. Networked play lives on the arcade server.
+if (location.hostname.endsWith("github.io")) location.replace("http://153.92.221.49/cartridges/box3d/site/" + location.search);
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b0b0c">
 <meta name="description" content="214 rigid bodies over a real network: the arcade seals input frames, every tab verifies its hashes and late-joins via snapshot transfer.">

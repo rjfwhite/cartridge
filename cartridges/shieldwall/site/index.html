@@ -2,6 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+// GitHub Pages is static and https-only: there is no arcade behind it, and an
+// https page may not open ws://. Networked play lives on the arcade server.
+if (location.hostname.endsWith("github.io")) location.replace("http://shieldwall.153.92.221.49.nip.io/" + location.search);
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#0a0d10">
 <meta name="description" content="1000 vs 1000 on one field — two armies push, every browser runs the full deterministic sim and verifies the arcade's hashes.">

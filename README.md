@@ -30,7 +30,7 @@ arcade protocol, cartridge-sealing recipes, and a patterns cookbook.
 through 333ms of simulated latency (right), meteor incoming. Below: the
 networked demo late-joining a live arcade's world via snapshot transfer.*
 
-![networked client late-joined into an arcade world](docs/img/online-demo.png)
+[![networked client late-joined into an arcade world](docs/img/online-demo.png)](http://153.92.221.49/cartridges/box3d/site/)
 
 ```
 step(state, inputs[tick]) -> (state', events)
@@ -42,7 +42,11 @@ truth = (module hash, seed, input log) — everything else is derived
 Every game below is a sealed cartridge — the whole sim is one pure `.wasm`
 module, and every browser tab runs it in full, verifying the arcade's hashes.
 
-| [![SHIELDWALL](web/thumbs/shieldwall.jpg)](https://rjfwhite.github.io/cartridge/cartridges/shieldwall/site/?room=thefield) | [![PILLDRIVER](web/thumbs/pilldriver.jpg)](https://rjfwhite.github.io/cartridge/cartridges/sumo/site/?room=botmatch) | [![ORBS](web/thumbs/orbs.jpg)](https://rjfwhite.github.io/cartridge/cartridges/lua/site/) |
+The games are networked, so they play on the live arcade server
+(`153.92.221.49`, plain http for now); the [demo gallery](https://rjfwhite.github.io/cartridge/)
+on GitHub Pages hosts the offline demos and links out to the games.
+
+| [![SHIELDWALL](web/thumbs/shieldwall.jpg)](http://shieldwall.153.92.221.49.nip.io/?room=thefield) | [![PILLDRIVER](web/thumbs/pilldriver.jpg)](http://pilldriver.153.92.221.49.nip.io/?room=botmatch) | [![ORBS](web/thumbs/orbs.jpg)](http://153.92.221.49/cartridges/lua/site/) |
 |:--:|:--:|:--:|
 | **SHIELDWALL** — 1000v1000 on one field | **PILLDRIVER** — capsule sumo, falling floor | **ORBS** — the whole game is Lua 5.4 |
 

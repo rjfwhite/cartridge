@@ -22,7 +22,7 @@ populated, so keep the room names in the page and the services in sync.
 
 ## Deploy procedure
 
-The repo is private, so the server can't pull — push from the dev machine:
+Push from the dev machine (the server has no git checkout):
 
 ```sh
 rsync -az --delete --exclude target --exclude vendor --exclude .git \

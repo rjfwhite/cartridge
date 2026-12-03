@@ -2,6 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+// GitHub Pages is static and https-only: there is no arcade behind it, and an
+// https page may not open ws://. Networked play lives on the arcade server.
+if (location.hostname.endsWith("github.io")) location.replace("http://153.92.221.49/cartridges/lua/site/" + location.search);
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0a0d10">
 <meta name="description" content="Last orb standing on a shrinking disc — the whole game is Lua 5.4 running inside a zero-import wasm cartridge.">
