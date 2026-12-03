@@ -1,0 +1,15 @@
+{
+  "name": "PILLDRIVER",
+  "short_name": "PILLDRIVER",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "description": "Shove the other pills into the void while the floor falls away. 4 players, capsule fighters, 1000 crates in collapsing pyramids, real 3D physics — every browser runs the full sim and verifies the arcade's hashes.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0b0c",
+  "theme_color": "#0b0b0c",
+  "cartridge": {
+    "module": "sumo.wasm",
+    "players": 4,
+    "hz": 60
+  }
+}

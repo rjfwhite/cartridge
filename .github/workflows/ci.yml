@@ -1,0 +1,52 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # cross-runtime determinism is the whole point: the same committed
+      # cartridge module must produce identical hashes under wasmtime and V8
+      - name: rust tests + native demo suite
+        run: |
+          cargo test --release
+          cargo run -p cartridge-console --release --example box3d | tee native.out
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: V8 host tests
+        run: node js/test.mjs cartridges/box3d/site/box3d.wasm | tee v8.out
+
+      - name: sumo cartridge tests
+        run: node cartridges/sumo/test.mjs
+
+      - name: sumo cross-runtime hash check
+        run: |
+          cargo run -p cartridge-console --release --example box3d cartridges/sumo/site/sumo.wasm | tee sumo-native.out
+          node js/test.mjs cartridges/sumo/site/sumo.wasm | tee sumo-v8.out
+          native_state=$(grep -o 'state hash      : [0-9a-f]*' sumo-native.out | awk '{print $4}')
+          v8_state=$(grep -o 'state=[0-9a-f]*' sumo-v8.out | head -1 | cut -d= -f2)
+          echo "wasmtime state=$native_state  v8 state=$v8_state"
+          test -n "$native_state" && test "$native_state" = "$v8_state"
+
+      - name: cross-runtime hash check
+        run: |
+          native_state=$(grep -o 'state hash      : [0-9a-f]*' native.out | awk '{print $4}')
+          v8_state=$(grep -o 'state=[0-9a-f]*' v8.out | head -1 | cut -d= -f2)
+          echo "wasmtime state=$native_state  v8 state=$v8_state"
+          test -n "$native_state" && test "$native_state" = "$v8_state"
+
+      - name: arcade end-to-end smoke test
+        run: |
+          cargo build -p cartridge-arcade --release
+          ./target/release/arcade --wasm cartridges/box3d/site/box3d.wasm --port 8632 &
+          for i in $(seq 1 100); do (echo > /dev/tcp/localhost/8632) 2>/dev/null && break; sleep 0.2; done
+          node js/online-smoke.mjs

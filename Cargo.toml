@@ -1,0 +1,14 @@
+[workspace]
+members = [
+    "crates/cartridge-console",
+    "crates/cartridge-tape",
+    "crates/cartridge-arcade",
+    "cartridges/minimal-rust",
+]
+# the minimal-rust cartridge only builds for wasm32 (see Makefile)
+default-members = ["crates/cartridge-console", "crates/cartridge-tape", "crates/cartridge-arcade"]
+resolver = "2"
+
+[profile.release]
+opt-level = "s"
+panic = "abort"

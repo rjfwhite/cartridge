@@ -1,0 +1,4 @@
+box3d-catto: 23861418d877fdd97990f35645e845e44a7eb9ec (https://github.com/erincatto/box3d)
+box3d.js: 72491a34adcf6fc1cf562199d51b3766d5210e9d (https://github.com/isaac-mason/box3d.js)
+recastnavigation 9f4ce64458dfae86e1239c525ddc219c4e9e06f1 https://github.com/recastnavigation/recastnavigation
+box2d-2.3.1: tag v2.3.1 (https://github.com/erincatto/box2d — fetched by scripts/fetch-toolchain.sh, not committed)

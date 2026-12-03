@@ -1,0 +1,10 @@
+[package]
+name = "cartridge-tape"
+version = "0.1.0"
+edition = "2021"
+description = "cartridge replay file format (.tape): zstd-framed deterministic input log"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+zstd = "0.13"

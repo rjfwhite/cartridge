@@ -1,0 +1,15 @@
+{
+  "name": "SHIELDWALL",
+  "short_name": "SHIELDWALL",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "description": "1000 vs 1000 on one field — two armies form up and push; every browser runs the full deterministic sim and verifies the arcade's hashes.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0b0c",
+  "theme_color": "#0b0b0c",
+  "cartridge": {
+    "module": "shieldwall.wasm",
+    "players": 2000,
+    "hz": 60
+  }
+}

@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="description" content="deterministic WASM simulations: one pure module, bit-identical in wasmtime and your browser — snapshot = linear memory, rollback = memcpy, a game is just a URL.">
+<meta property="og:title" content="cartridge — deterministic WASM simulations">
+<meta property="og:description" content="one pure module, bit-identical in wasmtime and your browser — snapshot = linear memory, rollback = memcpy, a game is just a URL.">
+<meta property="og:image" content="https://rjfwhite.github.io/cartridge/web/banner.png">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' shape-rendering='crispEdges'%3E%3Crect width='64' height='64' rx='12' fill='%230b0b0c'/%3E%3Crect x='16' y='46' width='32' height='10' fill='%23050505'/%3E%3Crect x='18' y='47' width='4' height='8' fill='%23f3c157'/%3E%3Crect x='25' y='47' width='4' height='8' fill='%23f3c157'/%3E%3Crect x='32' y='47' width='4' height='8' fill='%23f3c157'/%3E%3Crect x='39' y='47' width='4' height='8' fill='%23f3c157'/%3E%3Cpath d='M12 8H40V16H52V46H12Z' fill='%23e9e4d8'/%3E%3Crect x='12' y='8' width='28' height='3' fill='%23fbf8f0'/%3E%3Crect x='18' y='22' width='28' height='18' fill='%230f0f11'/%3E%3Crect x='18' y='28' width='28' height='3' fill='%23ff4f4f'/%3E%3Crect x='18' y='31' width='28' height='3' fill='%23ffd93b'/%3E%3Crect x='18' y='34' width='28' height='3' fill='%233fcf6e'/%3E%3Crect x='18' y='37' width='28' height='3' fill='%233f8cff'/%3E%3C/svg%3E">
+<title>cartridge — deterministic WASM simulations</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg:#0b0b0c; --panel:#0e0e10; --card:#131315; --line:#232326;
+    --fg:#d6d3cb; --dim:#8a8578; --faint:#5c5850; --accent:#f3c157; --live:#4ade80;
+    --shell:#e9e4d8;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:14px/1.5 ui-monospace,Menlo,monospace; display:flex; overflow:hidden; }
+
+  /* ---- sidebar ---- */
+  #panel { width:300px; flex:none; background:var(--panel); border-right:1px solid var(--line);
+           display:flex; flex-direction:column; }
+  #panel header { padding:16px 16px 12px; border-bottom:2px solid;
+                  border-image:linear-gradient(90deg,#ff4f4f,#ff9f2e,#ffd93b,#3fcf6e,#3f8cff,#9a6bff) 1; }
+  #panel h1 { font-size:18px; color:var(--shell); margin:0; letter-spacing:1px; cursor:pointer; }
+  #panel h1 span { color:var(--dim); font-weight:normal; }
+  #panel .tag { color:var(--faint); font-size:12px; margin-top:2px; }
+  #filter { width:100%; margin-top:10px; padding:7px 10px; background:var(--bg);
+            border:1px solid var(--line); border-radius:6px; color:var(--fg);
+            font:inherit; outline:none; }
+  #filter:focus { border-color:var(--accent); }
+  #list { flex:1; overflow-y:auto; padding:10px 16px 24px; }
+  #list h2 { font-size:11px; color:var(--faint); text-transform:uppercase; letter-spacing:2px;
+             margin:18px 0 8px; }
+  /* each card is a cartridge: notched shell, thumb as label art, gold connector */
+  a.demo { display:block; margin-bottom:14px; text-decoration:none; color:inherit;
+           border:1px solid var(--line); overflow:hidden; background:var(--card);
+           clip-path:polygon(0 0, calc(100% - 30px) 0, calc(100% - 30px) 14px,
+                             100% 14px, 100% 100%, 0 100%);
+           transition:transform .12s ease, border-color .12s ease; }
+  a.demo img { width:100%; aspect-ratio:16/9; object-fit:cover; display:block;
+               border-bottom:1px solid var(--line); background:#070708; }
+  a.demo .cap { display:flex; align-items:baseline; gap:8px; padding:7px 10px; }
+  a.demo .cap b { color:var(--fg); font-weight:600; }
+  a.demo::after { content:""; display:block; height:8px; border-top:1px solid #050505;
+                  background:
+                    repeating-linear-gradient(90deg, transparent 0 16px, #0b0b0c 16px 24px),
+                    linear-gradient(180deg, #232326, #3a3a3f 45%, #232326); }
+  a.demo:hover::after, a.demo.sel::after { background:
+                    repeating-linear-gradient(90deg, transparent 0 16px, #0b0b0c 16px 24px),
+                    linear-gradient(180deg, #8a6420, #f3c157 45%, #b07d24); }
+  a.demo:hover { border-color:var(--accent); transform:translateY(3px); }
+  a.demo.sel { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent);
+               transform:translateY(3px); }
+  a.demo.sel .cap b { color:var(--accent); }
+  @media (prefers-reduced-motion: reduce) { a.demo { transition:none; }
+    a.demo:hover, a.demo.sel { transform:none; } }
+  #noResults { display:none; color:var(--faint); font-size:12px; margin-top:18px;
+               text-transform:uppercase; letter-spacing:2px; }
+  .badge { font-size:11px; color:var(--faint); margin-left:auto; white-space:nowrap; }
+  .badge.live { color:var(--live); }
+  .badge.live::before { content:"● "; }
+
+  /* ---- viewer ---- */
+  #main { flex:1; display:flex; flex-direction:column; min-width:0; position:relative; }
+  #boot { position:absolute; top:44px; left:0; right:0; bottom:0; z-index:5; display:none;
+          flex-direction:column; align-items:center; justify-content:center; gap:18px;
+          background:var(--bg); }
+  #boot .slot { width:120px; height:4px; background:#050505; border-radius:2px;
+                box-shadow:0 1px 0 var(--line); }
+  #boot .cart { animation:insert 1.4s ease-in-out infinite; }
+  @keyframes insert { 0%, 15% { transform:translateY(-10px); }
+                      45%, 70% { transform:translateY(4px); }
+                      100% { transform:translateY(-10px); } }
+  #boot .label { font-size:12px; letter-spacing:3px; color:var(--dim); }
+  #boot .name { font-size:16px; font-weight:700; color:var(--shell); letter-spacing:1px; }
+  #boot .bar { width:180px; height:6px; background:#050505; border:1px solid var(--line);
+               overflow:hidden; }
+  #boot .bar i { display:block; height:100%; width:40%; background:var(--accent);
+                 animation:seek 1.1s linear infinite; }
+  @keyframes seek { from { transform:translateX(-100%); } to { transform:translateX(450%); } }
+  @media (prefers-reduced-motion: reduce) {
+    #boot .cart, #boot .bar i { animation:none; } }
+  #bar { flex:none; height:44px; display:flex; align-items:center; gap:12px;
+         padding:0 14px; border-bottom:1px solid var(--line); background:var(--panel); }
+  #menuBtn { display:none; background:none; border:1px solid var(--line); border-radius:6px;
+             color:var(--fg); font:inherit; padding:3px 10px; cursor:pointer; }
+  #barTitle { color:var(--accent); font-weight:600; white-space:nowrap; }
+  #barDesc { color:var(--faint); font-size:12px; overflow:hidden; text-overflow:ellipsis;
+             white-space:nowrap; flex:1; }
+  #barLive { font-size:12px; color:var(--live); white-space:nowrap; display:none; }
+  #barLive::before { content:"● "; }
+  #barOpen { color:var(--accent); font-size:12px; text-decoration:none; white-space:nowrap;
+             border:1px solid var(--line); border-radius:6px; padding:3px 10px; }
+  #barOpen:hover { border-color:var(--accent); }
+  #frame { flex:1; width:100%; border:0; background:var(--bg); }
+
+  /* ---- welcome pane ---- */
+  #welcome { flex:1; overflow-y:auto; padding:40px 32px; display:none; }
+  #welcome .inner { max-width:860px; margin:0 auto; }
+  #welcome .hero { display:block; width:100%; max-width:860px; margin:6px 0 18px; }
+  #welcome p.sub { color:var(--dim); margin:0 0 28px; max-width:640px; }
+  #grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:14px; }
+  #grid a.demo { margin:0; }
+  #grid .cap span.d { display:none; }
+  #welcome .foot { color:var(--faint); font-size:12px; margin-top:36px; max-width:640px; }
+  #welcome .foot a { color:var(--accent); text-decoration:none; }
+  .links { display:flex; gap:10px; flex-wrap:wrap; margin:0 0 22px; }
+  .links a { color:var(--fg); text-decoration:none; border:1px solid var(--line);
+             background:var(--card); padding:6px 14px; font-size:13px; }
+  .links a:hover { border-color:var(--accent); color:var(--accent); }
+  .links a.gh { color:var(--shell); }
+  .sect { font-size:11px; color:var(--faint); text-transform:uppercase; letter-spacing:2px;
+          margin:36px 0 12px; }
+  .eq { background:#050505; border:1px solid var(--line); border-left:3px solid var(--accent);
+        padding:12px 16px; margin:0 0 14px; font-size:13px; color:var(--fg); max-width:640px;
+        line-height:1.7; }
+  .eq .t { color:var(--dim); }
+  .diagram { border:1px solid var(--line); background:var(--card); margin-bottom:14px;
+             max-width:860px; }
+  .diagram svg { display:block; width:100%; height:auto;
+                 font-family:ui-monospace,Menlo,monospace; }
+  .qs { background:#050505; border:1px solid var(--line); padding:12px 16px; font-size:13px;
+        overflow-x:auto; max-width:640px; line-height:1.8; white-space:pre; color:var(--fg); }
+  .qs .p { color:var(--accent); }
+  .qs .c { color:var(--faint); }
+  #panelFoot { padding:10px 16px; border-top:1px solid var(--line); font-size:11px;
+               display:flex; justify-content:space-between; gap:8px; }
+  #panelFoot a { color:var(--dim); text-decoration:none; }
+  #panelFoot a:hover { color:var(--accent); }
+  #welcome .cursor { animation:blink 1.1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity:0; } }
+  @media (prefers-reduced-motion: reduce) { #welcome .cursor { animation:none; } }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin:-16px 0 28px; }
+  .chips span { font-size:11px; letter-spacing:1.5px; color:var(--dim);
+                border:1px solid var(--line); border-radius:4px; padding:3px 9px;
+                background:var(--panel); }
+
+  @media (max-width: 760px) {
+    #panel { position:fixed; inset:0 auto 0 0; z-index:10; transform:translateX(-100%);
+             transition:transform .2s; width:300px; max-width:85vw; }
+    #panel.open { transform:none; box-shadow:0 0 40px #000; }
+    #menuBtn { display:block; }
+  }
+</style>
+</head>
+<body>
+
+<nav id="panel">
+  <header>
+    <h1 id="home"><svg viewBox="12 8 40 48" width="17" height="20" style="vertical-align:-4px;margin-right:6px" shape-rendering="crispEdges"><rect x="16" y="46" width="32" height="10" fill="#050505"/><rect x="18" y="47" width="4" height="8" fill="#f3c157"/><rect x="25" y="47" width="4" height="8" fill="#f3c157"/><rect x="32" y="47" width="4" height="8" fill="#f3c157"/><rect x="39" y="47" width="4" height="8" fill="#f3c157"/><path d="M12 8H40V16H52V46H12Z" fill="#e9e4d8"/><rect x="18" y="22" width="28" height="18" fill="#0f0f11"/><rect x="18" y="28" width="28" height="3" fill="#ff4f4f"/><rect x="18" y="31" width="28" height="3" fill="#ffd93b"/><rect x="18" y="34" width="28" height="3" fill="#3fcf6e"/><rect x="18" y="37" width="28" height="3" fill="#3f8cff"/></svg>cartridge <span>/ examples</span></h1>
+    <div class="tag">deterministic WASM simulations</div>
+    <input id="filter" type="search" placeholder="filter examples…" autocomplete="off">
+  </header>
+  <div id="list"><div id="noResults">no cartridge found — eject and try another word</div></div>
+  <div id="panelFoot">
+    <a href="https://github.com/rjfwhite/cartridge" target="_blank" rel="noopener">github</a>
+    <a href="https://github.com/rjfwhite/cartridge/blob/main/docs/FRAMEWORK.md" target="_blank" rel="noopener">the guide</a>
+    <a href="https://github.com/rjfwhite/cartridge/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a>
+  </div>
+</nav>
+
+<div id="main">
+  <div id="bar">
+    <button id="menuBtn">examples</button>
+    <span id="barTitle">cartridge</span>
+    <span id="barDesc"></span>
+    <span id="barLive">bots live</span>
+    <a id="barOpen" href="#" target="_blank" rel="noopener">open standalone ↗</a>
+  </div>
+  <div id="welcome">
+    <div class="inner">
+      <img id="heroImg" class="hero" alt="CARTRIDGE">
+      <p class="sub">a framework for deterministic WASM simulations — games, matching engines,
+        any replicated state machine. One pure module is the entire logic, bit-identical in
+        wasmtime and your browser.</p>
+      <div class="links">
+        <a class="gh" href="https://github.com/rjfwhite/cartridge" target="_blank" rel="noopener">★ github</a>
+        <a href="https://github.com/rjfwhite/cartridge/blob/main/docs/FRAMEWORK.md" target="_blank" rel="noopener">the guide</a>
+        <a href="https://github.com/rjfwhite/cartridge/blob/main/docs/TAPE.md" target="_blank" rel="noopener">tape format</a>
+        <a href="https://github.com/rjfwhite/cartridge#quickstart" target="_blank" rel="noopener">quickstart</a>
+      </div>
+      <div class="chips"><span>DETERMINISTIC</span><span>WASM-32</span><span>60 Hz</span><span>ZERO IMPORTS</span><span>SNAPSHOT = MEMCPY</span></div>
+
+      <div class="sect">insert a cartridge</div>
+      <p class="sub">pick an example — the ones marked
+        <span style="color:var(--live)">● bots live</span> have standing bot populations
+        playing on this server right now.</p>
+      <div id="grid"></div>
+
+      <div class="sect">how it works</div>
+      <div class="eq">step(state, inputs[tick]) → (state', events)<br>
+        <span class="t">truth = ( module hash · seed · input log ) — everything else is derived</span></div>
+      <div class="diagram"><svg viewBox="0 0 860 190" role="img" aria-label="one cartridge runs bit-identically on every machine">
+        <text x="20" y="28" font-size="11" letter-spacing="2" fill="var(--faint)">ONE CARTRIDGE, EVERY MACHINE — NO CLOCK, NO RANDOM, NOTHING TO DIVERGE ON</text>
+        <g transform="translate(30,58)" shape-rendering="crispEdges">
+          <rect x="16" y="46" width="32" height="10" fill="#050505"/>
+          <rect x="18" y="47" width="4" height="8" fill="#f3c157"/><rect x="25" y="47" width="4" height="8" fill="#f3c157"/>
+          <rect x="32" y="47" width="4" height="8" fill="#f3c157"/><rect x="39" y="47" width="4" height="8" fill="#f3c157"/>
+          <path d="M12 8H40V16H52V46H12Z" fill="#e9e4d8"/>
+          <rect x="18" y="22" width="28" height="18" fill="#0f0f11"/>
+          <rect x="18" y="28" width="28" height="3" fill="#ff4f4f"/><rect x="18" y="31" width="28" height="3" fill="#ffd93b"/>
+          <rect x="18" y="34" width="28" height="3" fill="#3fcf6e"/><rect x="18" y="37" width="28" height="3" fill="#3f8cff"/>
+        </g>
+        <text x="62" y="140" font-size="11" fill="var(--dim)" text-anchor="middle">box3d.wasm</text>
+        <g stroke="#3a3a3f" stroke-width="2">
+          <line x1="95" y1="93" x2="150" y2="93"/><line x1="150" y1="56" x2="150" y2="134"/>
+          <line x1="150" y1="56" x2="204" y2="56"/><line x1="150" y1="134" x2="204" y2="134"/>
+        </g>
+        <path d="M204 51 210 56 204 61 Z" fill="#3a3a3f"/><path d="M204 129 210 134 204 139 Z" fill="#3a3a3f"/>
+        <rect x="214" y="30" width="206" height="52" fill="var(--panel)" stroke="var(--line)"/>
+        <text x="228" y="50" font-size="12" fill="var(--shell)">wasmtime · native</text>
+        <text x="228" y="70" font-size="12" fill="var(--dim)">state <tspan fill="var(--live)">8265a4bd</tspan></text>
+        <rect x="214" y="108" width="206" height="52" fill="var(--panel)" stroke="var(--line)"/>
+        <text x="228" y="128" font-size="12" fill="var(--shell)">v8 · your browser</text>
+        <text x="228" y="148" font-size="12" fill="var(--dim)">state <tspan fill="var(--live)">8265a4bd</tspan></text>
+        <g stroke="#3a3a3f" stroke-width="2">
+          <line x1="420" y1="56" x2="470" y2="56"/><line x1="420" y1="134" x2="470" y2="134"/>
+          <line x1="470" y1="56" x2="470" y2="134"/><line x1="470" y1="95" x2="490" y2="95"/>
+        </g>
+        <text x="500" y="112" font-size="46" fill="var(--live)">≡</text>
+        <text x="560" y="88" font-size="14" font-weight="700" fill="var(--shell)">bit-identical</text>
+        <text x="560" y="110" font-size="12" fill="var(--dim)">same bytes → same state,</text>
+        <text x="560" y="128" font-size="12" fill="var(--dim)">every tick, forever</text>
+        <g shape-rendering="crispEdges">
+          <rect x="560" y="142" width="30" height="6" fill="#ff4f4f"/><rect x="590" y="142" width="30" height="6" fill="#ffd93b"/>
+          <rect x="620" y="142" width="30" height="6" fill="#3fcf6e"/><rect x="650" y="142" width="30" height="6" fill="#3f8cff"/>
+        </g>
+      </svg></div>
+
+      <div class="diagram"><svg viewBox="0 0 860 195" role="img" aria-label="snapshot and rollback are raw byte copies of linear memory">
+        <text x="20" y="28" font-size="11" letter-spacing="2" fill="var(--faint)">STATE IS JUST BYTES</text>
+        <text x="836" y="28" font-size="11" fill="var(--dim)" text-anchor="end">linear memory — the whole world lives here</text>
+        <g shape-rendering="crispEdges">
+          <rect x="23" y="43" width="814" height="28" fill="none" stroke="var(--line)"/>
+          <rect x="25" y="45" width="27" height="24" fill="#232326"/><rect x="54" y="45" width="27" height="24" fill="#ff4f4f"/>
+          <rect x="83" y="45" width="27" height="24" fill="#232326"/><rect x="112" y="45" width="27" height="24" fill="#232326"/>
+          <rect x="141" y="45" width="27" height="24" fill="#ffd93b"/><rect x="170" y="45" width="27" height="24" fill="#232326"/>
+          <rect x="199" y="45" width="27" height="24" fill="#3fcf6e"/><rect x="228" y="45" width="27" height="24" fill="#232326"/>
+          <rect x="257" y="45" width="27" height="24" fill="#232326"/><rect x="286" y="45" width="27" height="24" fill="#232326"/>
+          <rect x="315" y="45" width="27" height="24" fill="#3f8cff"/><rect x="344" y="45" width="27" height="24" fill="#232326"/>
+          <rect x="373" y="45" width="27" height="24" fill="#232326"/><rect x="402" y="45" width="27" height="24" fill="#e9e4d8"/>
+          <rect x="431" y="45" width="27" height="24" fill="#232326"/><rect x="460" y="45" width="27" height="24" fill="#232326"/>
+          <rect x="489" y="45" width="27" height="24" fill="#9a6bff"/><rect x="518" y="45" width="27" height="24" fill="#232326"/>
+          <rect x="547" y="45" width="27" height="24" fill="#232326"/><rect x="576" y="45" width="27" height="24" fill="#ff9f2e"/>
+          <rect x="605" y="45" width="27" height="24" fill="#232326"/><rect x="634" y="45" width="27" height="24" fill="#232326"/>
+          <rect x="663" y="45" width="27" height="24" fill="#232326"/><rect x="692" y="45" width="27" height="24" fill="#3fcf6e"/>
+          <rect x="721" y="45" width="27" height="24" fill="#232326"/><rect x="750" y="45" width="27" height="24" fill="#232326"/>
+          <rect x="779" y="45" width="27" height="24" fill="#ff4f4f"/><rect x="808" y="45" width="27" height="24" fill="#232326"/>
+        </g>
+        <line x1="200" y1="76" x2="200" y2="120" stroke="var(--accent)" stroke-width="2"/>
+        <path d="M195 120 200 128 205 120 Z" fill="var(--accent)"/>
+        <text x="214" y="106" font-size="12" fill="var(--accent)">snapshot = memcpy</text>
+        <line x1="560" y1="128" x2="560" y2="84" stroke="var(--shell)" stroke-width="2"/>
+        <path d="M555 84 560 76 565 84 Z" fill="var(--shell)"/>
+        <text x="574" y="106" font-size="12" fill="var(--shell)">rollback = memcpy back</text>
+        <g shape-rendering="crispEdges" opacity="0.85">
+          <rect x="23" y="131" width="814" height="28" fill="none" stroke="var(--line)"/>
+          <rect x="54" y="133" width="27" height="24" fill="#ff4f4f"/><rect x="141" y="133" width="27" height="24" fill="#ffd93b"/>
+          <rect x="199" y="133" width="27" height="24" fill="#3fcf6e"/><rect x="315" y="133" width="27" height="24" fill="#3f8cff"/>
+          <rect x="402" y="133" width="27" height="24" fill="#e9e4d8"/><rect x="489" y="133" width="27" height="24" fill="#9a6bff"/>
+          <rect x="576" y="133" width="27" height="24" fill="#ff9f2e"/><rect x="692" y="133" width="27" height="24" fill="#3fcf6e"/>
+          <rect x="779" y="133" width="27" height="24" fill="#ff4f4f"/>
+        </g>
+        <text x="23" y="180" font-size="11" fill="var(--dim)">snapshot @ tick 600 — the same bytes, kept</text>
+        <text x="836" y="180" font-size="11" fill="var(--faint)" text-anchor="end">replication · late-join · desync check: all raw byte copies</text>
+      </svg></div>
+
+      <div class="diagram"><svg viewBox="0 0 860 254" role="img" aria-label="the arcade seals input frames; every browser runs the full sim">
+        <text x="20" y="28" font-size="11" letter-spacing="2" fill="var(--faint)">A GAME IS JUST A URL</text>
+        <rect x="24" y="42" width="330" height="30" rx="4" fill="var(--panel)" stroke="var(--line)"/>
+        <text x="38" y="62" font-size="12" fill="var(--accent)">https://arcade/pilldriver?room=botmatch</text>
+        <line x1="100" y1="72" x2="100" y2="104" stroke="#3a3a3f" stroke-width="2"/>
+        <path d="M95 104 100 112 105 104 Z" fill="#3a3a3f"/>
+        <rect x="40" y="116" width="200" height="64" fill="var(--panel)" stroke="var(--line)"/>
+        <text x="54" y="140" font-size="13" font-weight="700" fill="var(--shell)">ARCADE</text>
+        <text x="54" y="158" font-size="11" fill="var(--dim)">seals input frames · 60 Hz</text>
+        <text x="54" y="172" font-size="11" fill="var(--faint)">never sends state</text>
+        <g stroke="#8a6420" stroke-width="2">
+          <line x1="240" y1="148" x2="368" y2="148"/><line x1="368" y1="58" x2="368" y2="212"/>
+          <line x1="368" y1="58" x2="508" y2="58"/><line x1="368" y1="130" x2="508" y2="130"/>
+          <line x1="368" y1="212" x2="508" y2="212"/>
+        </g>
+        <path d="M508 53 514 58 508 63 Z" fill="#8a6420"/>
+        <path d="M508 125 514 130 508 135 Z" fill="#8a6420"/>
+        <path d="M508 207 514 212 508 217 Z" fill="#8a6420"/>
+        <text x="378" y="120" font-size="11" fill="var(--accent)">sealed frames →</text>
+        <defs><g id="miniwin">
+          <rect x="0" y="0" width="150" height="62" fill="var(--panel)" stroke="var(--line)"/>
+          <rect x="0" y="0" width="150" height="14" fill="#0f0f11"/>
+          <circle cx="10" cy="7" r="2.5" fill="#ff4f4f"/><circle cx="20" cy="7" r="2.5" fill="#ffd93b"/><circle cx="30" cy="7" r="2.5" fill="#3fcf6e"/>
+          <g transform="translate(8,20) scale(0.62)" shape-rendering="crispEdges">
+            <rect x="16" y="46" width="32" height="10" fill="#050505"/>
+            <rect x="18" y="47" width="4" height="8" fill="#f3c157"/><rect x="25" y="47" width="4" height="8" fill="#f3c157"/>
+            <rect x="32" y="47" width="4" height="8" fill="#f3c157"/><rect x="39" y="47" width="4" height="8" fill="#f3c157"/>
+            <path d="M12 8H40V16H52V46H12Z" fill="#e9e4d8"/>
+            <rect x="18" y="22" width="28" height="18" fill="#0f0f11"/>
+            <rect x="18" y="28" width="28" height="3" fill="#ff4f4f"/><rect x="18" y="31" width="28" height="3" fill="#ffd93b"/>
+            <rect x="18" y="34" width="28" height="3" fill="#3fcf6e"/><rect x="18" y="37" width="28" height="3" fill="#3f8cff"/>
+          </g>
+          <text x="52" y="38" font-size="10" fill="#8a8578">full sim</text>
+          <text x="52" y="52" font-size="10" fill="#4ade80">8265a4bd ✓</text>
+        </g></defs>
+        <use href="#miniwin" x="518" y="28"/>
+        <use href="#miniwin" x="518" y="100"/>
+        <use href="#miniwin" x="518" y="182"/>
+        <g stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 4">
+          <rect x="694" y="182" width="150" height="62" fill="none"/>
+          <line x1="668" y1="213" x2="688" y2="213"/>
+        </g>
+        <path d="M688 209 694 213 688 217 Z" fill="#3a3a3f"/>
+        <text x="704" y="208" font-size="10" fill="var(--dim)">late joiner</text>
+        <text x="704" y="224" font-size="10" fill="var(--faint)">gets one snapshot,</text>
+        <text x="704" y="237" font-size="10" fill="var(--faint)">then runs the sim too</text>
+        <text x="24" y="214" font-size="11" fill="var(--dim)">each game is its own site — a PWA manifest</text>
+        <text x="24" y="230" font-size="11" fill="var(--dim)">with a "cartridge" member naming the wasm.</text>
+        <text x="24" y="246" font-size="11" fill="var(--faint)">every browser runs the full sim.</text>
+      </svg></div>
+
+      <div class="sect">quickstart</div>
+      <div class="qs"><span class="p">$</span> git clone https://github.com/rjfwhite/cartridge && cd cartridge
+<span class="p">$</span> ./scripts/fetch-toolchain.sh          <span class="c"># WASI SDK, one-time</span>
+<span class="p">$</span> ./cartridges/box3d/build.sh           <span class="c"># build the physics cartridge</span>
+<span class="p">$</span> cargo run -p cartridge-console --release --example box3d</div>
+
+      <p class="foot">MIT licensed ·
+        <a href="https://github.com/rjfwhite/cartridge" target="_blank" rel="noopener">github.com/rjfwhite/cartridge</a> ·
+        every module runs bit-identical under wasmtime and V8; the in-page state hashes match
+        the native host exactly.</p>
+    </div>
+  </div>
+  <iframe id="frame" allow="fullscreen" style="display:none"></iframe>
+  <div id="boot">
+    <svg class="cart" viewBox="12 8 40 48" width="46" height="55" shape-rendering="crispEdges"><rect x="16" y="46" width="32" height="10" fill="#050505"/><rect x="18" y="47" width="4" height="8" fill="#f3c157"/><rect x="25" y="47" width="4" height="8" fill="#f3c157"/><rect x="32" y="47" width="4" height="8" fill="#f3c157"/><rect x="39" y="47" width="4" height="8" fill="#f3c157"/><path d="M12 8H40V16H52V46H12Z" fill="#e9e4d8"/><rect x="18" y="22" width="28" height="18" fill="#0f0f11"/><rect x="18" y="28" width="28" height="3" fill="#ff4f4f"/><rect x="18" y="31" width="28" height="3" fill="#ffd93b"/><rect x="18" y="34" width="28" height="3" fill="#3fcf6e"/><rect x="18" y="37" width="28" height="3" fill="#3f8cff"/></svg>
+    <div class="slot"></div>
+    <div class="label">INSERT CARTRIDGE</div>
+    <div class="name" id="bootName"></div>
+    <div class="bar"><i></i></div>
+  </div>
+</div>
+
+<script type="module">
+// works both at "/" (nginx serves /web/index.html) and at .../web/index.html
+const ROOT = location.pathname.includes("/web/") ? "../" : "./";
+
+const DEMOS = [
+  { id:"shieldwall", cat:"games", name:"SHIELDWALL", bots:true,
+    href:"cartridges/shieldwall/site/?room=thefield", thumb:"shieldwall.jpg",
+    desc:"1000 vs 1000 on one field — a standing army of 1999 war bots holds the line; take the last slot and join the push." },
+  { id:"pilldriver", cat:"games", name:"PILLDRIVER", bots:true,
+    href:"cartridges/sumo/site/?room=botmatch", thumb:"pilldriver.jpg",
+    desc:"Capsule sumo on a floor that falls away — 1000 crates, rounds, kill feed. Two bots wander the botmatch room; shove them into the void." },
+  { id:"orbs", cat:"games", name:"ORBS", bots:true,
+    href:"cartridges/lua/site/", thumb:"orbs.jpg",
+    desc:"Last orb standing on a shrinking disc — the whole game is Lua 5.4 running inside a zero-import wasm cartridge. Six bots keep the disc busy." },
+  { id:"box3d-online", cat:"physics", name:"Box3D — networked",
+    href:"cartridges/box3d/site/", thumb:"box3d-online.jpg",
+    desc:"214 rigid bodies over a real network: the arcade seals input frames, every tab verifies its hashes and late-joins via snapshot transfer." },
+  { id:"box3d-local", cat:"physics", name:"Box3D — prediction & rollback",
+    href:"cartridges/box3d/site/local.html", thumb:"box3d-local.jpg",
+    desc:"Authoritative world and predicted client side by side — drag latency to 1s and watch rollback corrections rearrange the debris field." },
+  { id:"box2dport", cat:"physics", name:"Box2D port",
+    href:"cartridges/box2d-port/site/", thumb:"box2dport.jpg",
+    desc:"Classic 2D rigid bodies (Box2D 2.3 on the cartridge ABI) — a pyramid of boxes, four player cubes, deterministic to the bit." },
+  { id:"minimal", cat:"tech demos", name:"Minimal (Rust)",
+    href:"cartridges/minimal-rust/site/", thumb:"minimal.jpg",
+    desc:"The original 4.5KB Rust cartridge: pellets, players, replication, desync detection, rollback — the whole idea in its smallest form." },
+  { id:"crowd", cat:"tech demos", name:"Crowd render test",
+    href:"cartridges/shieldwall/site/crowd-test.html", thumb:"crowd.jpg",
+    desc:"Renderer stress test for SHIELDWALL: a thousand skinned characters from one shared GLB, no sim, just draw calls." },
+];
+
+const $ = id => document.getElementById(id);
+const list = $("list"), grid = $("grid"), frame = $("frame"), welcome = $("welcome");
+const noResults = $("noResults");
+$("heroImg").src = ROOT + "web/hero.svg";
+
+function card(d) {
+  const a = document.createElement("a");
+  a.className = "demo"; a.dataset.id = d.id;
+  a.href = "#" + d.id;
+  a.innerHTML =
+    `<img loading="lazy" src="${ROOT}web/thumbs/${d.thumb}" alt="">` +
+    `<div class="cap"><b>${d.name}</b>` +
+    (d.bots ? `<span class="badge live">bots live</span>` : `<span class="badge">${d.cat === "games" || d.id.includes("online") ? "networked" : "local"}</span>`) +
+    `</div>`;
+  return a;
+}
+
+function build() {
+  const q = $("filter").value.trim().toLowerCase();
+  list.textContent = "";
+  let shown = 0;
+  for (const cat of [...new Set(DEMOS.map(d => d.cat))]) {
+    const demos = DEMOS.filter(d => d.cat === cat &&
+      (!q || (d.name + " " + d.desc + " " + d.cat).toLowerCase().includes(q)));
+    if (!demos.length) continue;
+    const h = document.createElement("h2");
+    h.textContent = cat;
+    list.appendChild(h);
+    for (const d of demos) list.appendChild(card(d));
+    shown += demos.length;
+  }
+  list.appendChild(noResults);
+  noResults.style.display = shown ? "none" : "block";
+  markSelected();
+}
+
+function markSelected() {
+  const id = location.hash.slice(1);
+  for (const a of document.querySelectorAll("#list a.demo"))
+    a.classList.toggle("sel", a.dataset.id === id);
+}
+
+// the boot interstitial: shown while a cartridge site loads into the iframe,
+// held for at least 800ms so the insert moment reads, 6s failsafe
+let bootHide, bootFailsafe;
+function boot(name) {
+  $("bootName").textContent = name;
+  const b = $("boot");
+  b.style.display = "flex";
+  const t0 = performance.now();
+  clearTimeout(bootHide); clearTimeout(bootFailsafe);
+  frame.addEventListener("load", () => {
+    bootHide = setTimeout(() => b.style.display = "none",
+                          Math.max(0, 800 - (performance.now() - t0)));
+  }, { once: true });
+  bootFailsafe = setTimeout(() => b.style.display = "none", 6000);
+}
+
+function show() {
+  const id = location.hash.slice(1);
+  const d = DEMOS.find(d => d.id === id);
+  $("panel").classList.remove("open");
+  if (!d) {
+    frame.style.display = "none"; welcome.style.display = "block";
+    frame.src = "about:blank";
+    $("boot").style.display = "none";
+    $("barTitle").textContent = "cartridge";
+    $("barDesc").textContent = "pick an example from the list";
+    $("barLive").style.display = "none";
+    $("barOpen").style.display = "none";
+    document.title = "cartridge — deterministic WASM simulations";
+  } else {
+    welcome.style.display = "none"; frame.style.display = "block";
+    const url = ROOT + d.href;
+    if (frame.src !== new URL(url, location.href).href) { boot(d.name); frame.src = url; }
+    $("barTitle").textContent = d.name;
+    $("barDesc").textContent = d.desc;
+    $("barLive").style.display = d.bots ? "inline" : "none";
+    $("barOpen").style.display = "inline";
+    $("barOpen").href = url;
+    document.title = d.name + " · cartridge";
+  }
+  markSelected();
+}
+
+grid.append(...DEMOS.map(card));
+build();
+show();
+addEventListener("hashchange", show);
+$("filter").addEventListener("input", build);
+$("home").addEventListener("click", () => { location.hash = ""; });
+$("menuBtn").addEventListener("click", () => $("panel").classList.toggle("open"));
+</script>
+</body>
+</html>

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0d10">
+<meta name="description" content="Last orb standing on a shrinking disc — the whole game is Lua 5.4 running inside a zero-import wasm cartridge.">
+<meta property="og:title" content="ORBS · cartridge">
+<meta property="og:description" content="Last orb standing on a shrinking disc — the whole game is Lua 5.4 running inside a zero-import wasm cartridge.">
+<meta property="og:image" content="https://rjfwhite.github.io/cartridge/web/thumbs/orbs.jpg">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<title>ORBS — last orb standing, in Lua 5.4 · cartridge</title>
+<style>
+  :root { color-scheme: dark; }
+  body { background:#0a0d10; color:#cdd6e0; font:14px/1.5 ui-monospace,Menlo,monospace; margin:0; overflow:hidden; }
+  #cv { position:fixed; inset:0; width:100vw; height:100vh; display:block; }
+  #hud { position:fixed; top:0; left:0; right:0; display:flex; gap:10px; align-items:baseline;
+         padding:12px 16px; pointer-events:none; text-shadow:0 1px 3px #000; }
+  #brand { color:#fff; font-weight:bold; letter-spacing:1px; }
+  #brand span { color:#7a8794; font-weight:normal; }
+  #scores { display:flex; gap:10px; flex-wrap:wrap; }
+  #netline { position:fixed; right:16px; bottom:12px; font-size:12px; color:#5a6772; text-shadow:0 1px 3px #000; }
+  #banner { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+            font-size:40px; color:#fff; letter-spacing:3px; text-shadow:0 2px 18px #000; pointer-events:none; }
+  #hint { position:fixed; left:0; right:0; bottom:40px; text-align:center; color:#7a8794; font-size:13px;
+          text-shadow:0 1px 3px #000; transition:opacity 1.2s; pointer-events:none; }
+  kbd { background:rgba(29,39,50,0.8); border:1px solid #26303a; border-radius:3px; padding:0 5px; color:#fff; }
+  #status { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; color:#ff9d4d; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="hud" style="display:none">
+  <span id="brand">ORBS <span>· a Lua cartridge · <span id="room"></span></span></span>
+  <span id="scores"></span>
+</div>
+<div id="banner"></div>
+<div id="hint" style="display:none"><kbd>W A S D</kbd> / arrows drive · <kbd>space</kbd> dashes · the disc shrinks, the void is hungry</div>
+<div id="netline" style="display:none"></div>
+<div id="status">joining…</div>
+
+<script type="module">
+import { ArcadeClient } from "../../../js/client.js";
+
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+
+const keys = new Set();
+addEventListener("keydown", e => { keys.add(e.key.toLowerCase()); if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault(); });
+addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+const keyBits = () =>
+  (keys.has(" ") ? 0x01 : 0) |
+  ((keys.has("w") || keys.has("arrowup")) ? 0x02 : 0) |
+  ((keys.has("a") || keys.has("arrowleft")) ? 0x04 : 0) |
+  ((keys.has("d") || keys.has("arrowright")) ? 0x08 : 0) |
+  ((keys.has("s") || keys.has("arrowdown")) ? 0x10 : 0);
+
+// state layout (game.lua state()): u32 tick, u32 n, f32 radius, u32 phase,
+// u32 round, u32 lastWinner, then per orb: f32 x y vx vy, u8 alive, u8
+// present, u16 score
+function parse(replica) {
+  const dv = replica.stateView();
+  const g = { tick: dv.getUint32(0, true), n: dv.getUint32(4, true),
+              radius: dv.getFloat32(8, true), phase: dv.getUint32(12, true),
+              round: dv.getUint32(16, true), lastWinner: dv.getUint32(20, true), orbs: [] };
+  for (let i = 0; i < g.n; i++) {
+    const o = 24 + i * 20;
+    g.orbs.push({ x: dv.getFloat32(o, true), y: dv.getFloat32(o + 4, true),
+                  alive: dv.getUint8(o + 16), present: dv.getUint8(o + 17),
+                  score: dv.getUint16(o + 18, true) });
+  }
+  return g;
+}
+
+const hue = i => (i * 47) % 360;
+const orbColor = (i, l = 60) => `hsl(${hue(i)} 75% ${l}%)`;
+
+const room = new URLSearchParams(location.search).get("room") ?? "orbs";
+const MODULE_URL = new URL("luacart.wasm", location.href).href;
+const wasmBytes = await (await fetch("luacart.wasm")).arrayBuffer();
+const secure = location.protocol === "https:";
+const hosted = !["localhost", "127.0.0.1", ""].includes(location.hostname);
+const wsBases = hosted
+  ? (secure ? [`wss://${location.host}/seq`] : [`ws://${location.host}/seq`, `ws://${location.hostname}:8632`])
+  : ["ws://localhost:8632"];
+const path = `/${encodeURIComponent(room)}?module=${encodeURIComponent(MODULE_URL)}` +
+  (new URLSearchParams(location.search).get("config") ? `&config=${encodeURIComponent(new URLSearchParams(location.search).get("config"))}` : "");
+
+let client, lastErr;
+for (const base of wsBases) {
+  try { client = await ArcadeClient.connect(`${base}${path}`, wasmBytes); break; }
+  catch (e) { lastErr = e; }
+}
+if (!client) {
+  $("status").textContent = `could not connect: ${lastErr?.message} — is the arcade running?`;
+  throw lastErr;
+}
+
+$("status").remove();
+$("hud").style.display = "flex";
+$("netline").style.display = "block";
+$("hint").style.display = "block";
+setTimeout(() => { $("hint").style.opacity = "0"; }, 8000);
+$("room").textContent = client.slot >= 0 ? `you are orb ${client.slot}` : "observer";
+
+// dash/knockout FX from predicted events (cosmetic; rollback re-fires are sparkle)
+const fx = [];
+function pushEvents(events, tick) {
+  for (const b of events) {
+    const ev = new Uint8Array(b);
+    const dv = new DataView(ev.buffer, ev.byteOffset, ev.byteLength);
+    if (ev[0] === 5 && fx.length < 64)
+      fx.push({ kind: "dash", i: ev[1], x: dv.getFloat32(2, true), y: dv.getFloat32(6, true), born: tick });
+    else if (ev[0] === 2 && fx.length < 64)
+      fx.push({ kind: "ko", i: ev[1], born: tick });
+  }
+}
+
+const tickMs = 1000 / client.hz;
+let acc = 0, last = performance.now();
+let koFlash = new Map(); // slot -> tick of knockout, for a fading ring at last position
+let lastPos = [];
+
+function draw(g, now) {
+  const W = cv.width = cv.clientWidth * devicePixelRatio;
+  const H = cv.height = cv.clientHeight * devicePixelRatio;
+  const scale = Math.min(W, H) / 76; // world is ~±38
+  const ox = W / 2, oy = H / 2;
+  ctx.clearRect(0, 0, W, H);
+
+  // the disc
+  ctx.beginPath();
+  ctx.arc(ox, oy, g.radius * scale, 0, 7);
+  ctx.fillStyle = "#161b21";
+  ctx.fill();
+  ctx.strokeStyle = "#2b333d";
+  ctx.lineWidth = 3 * devicePixelRatio;
+  ctx.stroke();
+
+  // dash trails / knockout rings
+  let w = 0;
+  for (const f of fx) if (g.tick - f.born < 24) fx[w++] = f;
+  fx.length = w;
+  for (const f of fx) {
+    const age = (g.tick - f.born) / 24;
+    ctx.globalAlpha = 0.6 * (1 - age);
+    if (f.kind === "dash") {
+      ctx.beginPath();
+      ctx.arc(ox + f.x * scale, oy + f.y * scale, (1.4 + age * 2.4) * scale, 0, 7);
+      ctx.strokeStyle = orbColor(f.i, 70);
+      ctx.lineWidth = 2 * devicePixelRatio;
+      ctx.stroke();
+    } else if (lastPos[f.i]) {
+      ctx.beginPath();
+      ctx.arc(ox + lastPos[f.i][0] * scale, oy + lastPos[f.i][1] * scale, (2 + age * 8) * scale, 0, 7);
+      ctx.strokeStyle = "#ff7b72";
+      ctx.lineWidth = 3 * devicePixelRatio;
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // the orbs
+  for (let i = 0; i < g.n; i++) {
+    const o = g.orbs[i];
+    if (!o.alive) continue;
+    lastPos[i] = [o.x, o.y];
+    ctx.beginPath();
+    ctx.arc(ox + o.x * scale, oy + o.y * scale, 1.1 * scale, 0, 7);
+    ctx.fillStyle = orbColor(i);
+    ctx.fill();
+    if (i === client.slot) {
+      ctx.beginPath();
+      ctx.arc(ox + o.x * scale, oy + o.y * scale, 1.7 * scale, 0, 7);
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2 * devicePixelRatio;
+      ctx.stroke();
+    }
+  }
+
+  // scores
+  $("scores").innerHTML = g.orbs.map((o, i) =>
+    o.present ? `<span style="color:${orbColor(i, 70)}">●${i === client.slot ? "you" : i} ${o.score}</span>` : ""
+  ).join(" ");
+
+  const banner = $("banner");
+  if (g.phase === 1) {
+    banner.style.display = "flex";
+    banner.innerHTML = g.lastWinner === 255 ? "A DRAW"
+      : `<span style="color:${orbColor(g.lastWinner, 70)}">ORB ${g.lastWinner} TAKES THE DISC</span>`;
+  } else banner.style.display = "none";
+}
+
+function frame(now) {
+  acc = Math.min(acc + now - last, 150);
+  last = now;
+  let stalled = false;
+  while (acc >= tickMs) {
+    const r = client.tick(keyBits());
+    if (r.stalled) { stalled = true; acc = 0; break; }
+    pushEvents(r.events, r.tick);
+    acc -= tickMs;
+  }
+  const g = parse(client.session.predicted);
+  draw(g, now);
+  const s = client.stats;
+  $("netline").textContent =
+    `round ${g.round + 1} · tick ${g.tick} · rb ${s.rollbacks} · verified ${s.verified}/${s.mismatches}${stalled ? " · STALLED" : ""}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

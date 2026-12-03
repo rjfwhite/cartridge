@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="description" content="214 rigid bodies over a real network: the arcade seals input frames, every tab verifies its hashes and late-joins via snapshot transfer.">
+<meta property="og:title" content="Box3D online · cartridge">
+<meta property="og:description" content="214 rigid bodies over a real network: the arcade seals input frames, every tab verifies its hashes and late-joins via snapshot transfer.">
+<meta property="og:image" content="https://rjfwhite.github.io/cartridge/web/thumbs/box3d-online.jpg">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Box3D online — networked deterministic world · cartridge</title>
+<style>
+  :root { color-scheme: dark; }
+  body { background:#0b0b0c; color:#d6d3cb; font:14px/1.5 ui-monospace,Menlo,monospace; margin:0; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; color:#fff; }
+  .sub { color:#8a8578; margin:0 0 12px; }
+  .panel { background:#131315; border:1px solid #232326; border-radius:8px; padding:14px 16px; margin-bottom:16px; max-width:1000px; }
+  canvas { background:#070708; border:2px solid #232326; border-radius:4px; display:block; width:100%; max-width:960px; height:auto; }
+  @media (max-width: 700px) { body { padding:12px; } .stats { grid-template-columns: repeat(2, 1fr); gap:0 16px; } }
+  canvas.rollback { border-color:#ff9d4d; }
+  canvas.stalled { border-color:#ff7b72; }
+  #stalled { color:#ff7b72; display:none; }
+  .stats { margin-top:10px; display:grid; grid-template-columns: repeat(3, 1fr); gap:0 30px; max-width:960px; }
+  .stats div { display:flex; justify-content:space-between; }
+  .stats .v { color:#fff; }
+  .ok { color:#6fd18a; } .bad { color:#ff7b72; }
+  #status { color:#ff9d4d; }
+  #bar { height:8px; background:#070708; border:1px solid #232326; border-radius:4px; overflow:hidden; max-width:480px; margin-top:8px; display:none; }
+  #barFill { height:100%; width:0%; background:#f3c157; transition:width .1s linear; }
+  table.rooms { border-collapse:collapse; width:100%; margin:4px 0 12px; }
+  .rooms th { color:#8a8578; font-weight:normal; }
+  .rooms th, .rooms td { padding:4px 10px 4px 0; border-bottom:1px solid #232326; text-align:left; }
+  .rooms td.n { color:#fff; }
+  button { background:#1a1a1e; color:#d6d3cb; border:1px solid #232326; border-radius:4px; padding:3px 12px; font:inherit; cursor:pointer; }
+  button:hover { border-color:#f3c157; color:#fff; }
+  input { background:#070708; color:#fff; border:1px solid #232326; border-radius:4px; padding:3px 8px; font:inherit; }
+  #createRow { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  body::after { content:""; display:block; height:8px; margin-top:28px; max-width:1000px;
+                border-top:1px solid #050505;
+                background:
+                  repeating-linear-gradient(90deg, transparent 0 16px, #0b0b0c 16px 24px),
+                  linear-gradient(180deg, #8a6420, #f3c157 45%, #b07d24); }
+</style>
+</head>
+<body>
+<h1>cartridge · Box3D online</h1>
+<p class="sub">a real networked deterministic world: the <b>arcade</b> (native Rust, wasmtime) runs the authoritative sim and seals input frames; this browser predicts and rolls back. Open a room in more tabs — each gets a player slot and late-joins via snapshot transfer. Rooms are created on first join, each with its own seed.</p>
+<p class="sub">start the arcade with: <code style="color:#f3c157">cargo run -p cartridge-arcade --release</code></p>
+
+<div class="panel" id="browser" style="display:none">
+  <b>active rooms</b> <span class="sub" id="roomsNote"></span>
+  <table class="rooms" id="roomTable" style="display:none">
+    <thead><tr><th>room</th><th>players</th><th>tick</th><th>module</th><th></th></tr></thead>
+    <tbody id="roomRows"></tbody>
+  </table>
+  <div id="createRow">
+    <input id="newRoom" placeholder="room name" maxlength="32" pattern="[a-zA-Z0-9_-]+">
+    <input id="newModule" placeholder="module url (optional)" size="28">
+    <button id="createBtn">create / join</button>
+    <span class="sub" style="margin:0">— or join <a href="#" id="joinLobby" style="color:#f3c157">lobby</a></span>
+  </div>
+</div>
+
+<div class="panel" id="game" style="display:none">
+  <div id="status">connecting to arcade…</div>
+  <div id="bar"><div id="barFill"></div></div>
+  <div id="stalled">connection stalled — no authoritative frames from the arcade; waiting to resync…</div>
+  <canvas id="cv" width="960" height="600" style="display:none"></canvas>
+  <div class="stats" id="statsRow" style="display:none">
+    <div><span>room</span><span class="v" id="stRoom">–</span></div>
+    <div><span>you are</span><span class="v" id="stSlot">–</span></div>
+    <div><span>present tick</span><span class="v" id="stTick">0</span></div>
+    <div><span>confirmed tick</span><span class="v" id="stConf">0</span></div>
+    <div><span>rollbacks</span><span class="v" id="stRb">0</span></div>
+    <div><span>ticks re-simulated</span><span class="v" id="stResim">0</span></div>
+    <div><span>verified vs arcade</span><span><span class="v ok" id="stVerified">0</span> / <span class="v bad" id="stMismatch">0</span> bad</span></div>
+  </div>
+</div>
+
+<script type="module">
+import { ArcadeClient } from "../../../js/client.js";
+import { parseBodies, parseHitEvents, createRenderer } from "./render.js";
+import { hex } from "../../../js/console.js";
+import { createTouchControls } from "./touch.js";
+
+const $ = id => document.getElementById(id);
+const status = $("status"), cv = $("cv");
+
+// when hosted on https (e.g. GitHub Pages) the arcade runs on the
+// player's own machine — localhost ws:// is exempt from mixed-content
+// blocking. On plain-http hosts, prefer a same-host /seq reverse proxy
+// (port 80 dodges middleboxes that mangle odd ports), then direct :8632
+const hosted = location.protocol === "http:"
+  && !["localhost", "127.0.0.1", ""].includes(location.hostname);
+const wsBases = hosted
+  ? [`ws://${location.host}/seq`, `ws://${location.hostname}:8632`]
+  : ["ws://localhost:8632"];
+const httpBases = hosted
+  ? [`${location.origin}/seq`, `http://${location.hostname}:8632`]
+  : ["http://localhost:8632"];
+
+const keys = new Set();
+addEventListener("keydown", e => { keys.add(e.key.toLowerCase()); if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault(); });
+addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+const touch = createTouchControls();
+const keyBits = () =>
+  ((keys.has(" ")) ? 0x01 : 0) |
+  ((keys.has("w") || keys.has("arrowup")) ? 0x02 : 0) |
+  ((keys.has("a") || keys.has("arrowleft")) ? 0x04 : 0) |
+  ((keys.has("d") || keys.has("arrowright")) ? 0x08 : 0) |
+  ((keys.has("s") || keys.has("arrowdown")) ? 0x10 : 0) |
+  touch.bits();
+
+// ---------------- room browser ----------------
+
+let browsing = false;
+async function fetchRooms() {
+  for (const base of httpBases) {
+    try {
+      const r = await fetch(base, { signal: AbortSignal.timeout(3000) });
+      if (r.ok) return await r.json();
+    } catch {}
+  }
+  return null;
+}
+
+const mb = n => `${(n / 1048576).toFixed(1)} MB`;
+
+async function refreshRooms() {
+  if (!browsing) return;
+  const listing = await fetchRooms();
+  if (!browsing) return; // joined while the fetch was in flight
+  const note = $("roomsNote"), table = $("roomTable"), rows = $("roomRows");
+  if (!listing) {
+    note.textContent = "— arcade unreachable; is it running?";
+    table.style.display = "none";
+  } else if (listing.rooms.length === 0) {
+    note.textContent = "— none yet; create one below";
+    table.style.display = "none";
+  } else {
+    note.textContent = `— ${listing.mode} @ ${listing.hz}Hz`;
+    table.style.display = "table";
+    rows.replaceChildren(...listing.rooms.map(r => {
+      const tr = document.createElement("tr");
+      const join = document.createElement("button");
+      join.textContent = r.players < r.slots ? "join" : "watch";
+      join.onclick = () => join_(r.room, null, r.module);
+      const cells = [r.room, `${r.players} / ${r.slots}`, r.tick,
+                     r.module ? `${r.module} (${hex(r.module_hash >>> 0)})` : "box3d (default)"];
+      for (const [i, c] of cells.entries()) {
+        const td = document.createElement("td");
+        if (i === 0) td.className = "n";
+        td.textContent = c;
+        tr.appendChild(td);
+      }
+      tr.appendChild(document.createElement("td")).appendChild(join);
+      return tr;
+    }));
+  }
+  setTimeout(refreshRooms, 2000);
+}
+
+function showBrowser() {
+  browsing = true;
+  $("browser").style.display = "block";
+  $("joinLobby").onclick = e => { e.preventDefault(); join_("lobby", null); };
+  $("createBtn").onclick = () => {
+    const name = $("newRoom").value.trim();
+    if (!/^[a-zA-Z0-9_-]{1,32}$/.test(name)) { $("newRoom").focus(); return; }
+    join_(name, $("newModule").value.trim() || null);
+  };
+  $("newRoom").addEventListener("keydown", e => { if (e.key === "Enter") $("createBtn").click(); });
+  refreshRooms();
+}
+
+// ---------------- join + connect UX ----------------
+
+function onProgress(p) {
+  const bar = $("bar"), fill = $("barFill");
+  if (p.stage === "joining") status.textContent = "joined — waiting for welcome…";
+  else if (p.stage === "snapshot") {
+    const pct = p.total ? Math.round(100 * p.received / p.total) : 0;
+    status.textContent = `downloading world snapshot… ${mb(p.received)} / ${mb(p.total ?? 0)} (${mb(p.raw ?? 0)} uncompressed)`;
+    bar.style.display = "block";
+    fill.style.width = `${pct}%`;
+  } else if (p.stage === "inflate") status.textContent = "decompressing snapshot…";
+  else if (p.stage === "compile") { bar.style.display = "none"; status.textContent = "compiling module & building prediction session…"; }
+}
+
+async function join_(room, moduleUrl, knownSpec = null) {
+  browsing = false;
+  $("browser").style.display = "none";
+  $("game").style.display = "block";
+  const qs = `?room=${encodeURIComponent(room)}` + (moduleUrl ? `&module=${encodeURIComponent(moduleUrl)}` : "");
+  history.replaceState(null, "", location.pathname + qs); // shareable / refresh rejoins
+  try {
+    const path = `/${encodeURIComponent(room)}`
+      + (moduleUrl ? `?module=${encodeURIComponent(moduleUrl)}` : "");
+    // custom-module rooms must be joined with the exact bytes the room runs
+    // (verified against the room's module hash). The arcade's spec may be
+    // repo-relative ("cartridges/minimal-rust/site/minimal.wasm") — resolve
+    // against the page origin (the repo root when served locally); on failure let
+    // the client try the room's advertised URL itself.
+    const spec = moduleUrl ?? knownSpec;
+    let wasmBytes;
+    if (!spec) {
+      wasmBytes = await (await fetch("box3d.wasm")).arrayBuffer();
+    } else {
+      const url = /^https?:\/\//.test(spec) ? spec : new URL(spec, location.origin + "/").href;
+      try { wasmBytes = await (await fetch(url)).arrayBuffer(); } catch { wasmBytes = undefined; }
+    }
+    let client, lastErr;
+    for (const base of wsBases) {
+      status.textContent = `connecting to ${base}${path} …`;
+      try { client = await ArcadeClient.connect(`${base}${path}`, wasmBytes, { onProgress }); break; }
+      catch (e) { lastErr = e; }
+    }
+    if (!client) throw lastErr;
+    run(client);
+  } catch (e) {
+    $("bar").style.display = "none";
+    status.textContent = `could not connect: ${e.message} — is the arcade running? (cargo run -p cartridge-arcade --release)`;
+  }
+}
+
+// ---------------- the game ----------------
+
+function run(client) {
+  const slotNames = ["green", "blue", "purple", "yellow"];
+  status.remove();
+  $("bar").remove();
+  cv.style.display = "block";
+  $("statsRow").style.display = "grid";
+  $("stRoom").textContent = client.room;
+  $("stSlot").textContent =
+    client.slot >= 0 ? `${slotNames[client.slot]} (slot ${client.slot})` : "observer (slots full)";
+
+  const render = createRenderer(cv, { focal: 700 });
+  let rollbackFlash = 0;
+
+  // impact rings from the predicted world's hit events (cosmetic — they may
+  // re-fire on rollback, so nothing irreversible hangs off them)
+  const FX_LIFE = 20;
+  const hitFx = [];
+  function agedFx(now) {
+    let w = 0;
+    for (const f of hitFx) if (now - f.born < FX_LIFE) hitFx[w++] = f;
+    hitFx.length = w;
+    return hitFx.map(f => ({ ...f, age: (now - f.born) / FX_LIFE }));
+  }
+
+  const tickMs = 1000 / client.hz;
+  let acc = 0, last = performance.now();
+  function frame(now) {
+    acc += now - last; last = now;
+    acc = Math.min(acc, 150);
+    let stalled = false;
+    while (acc >= tickMs) {
+      const r = client.tick(keyBits());
+      if (r.stalled) { stalled = true; acc = 0; break; }
+      if (r.rolledBack) rollbackFlash = 8;
+      for (const h of parseHitEvents(r.events)) hitFx.push({ ...h, born: r.tick });
+      acc -= tickMs;
+    }
+    render(parseBodies(client.session.predicted), client.slot, agedFx(client.session.presentTick));
+    cv.classList.toggle("rollback", rollbackFlash-- > 0);
+    cv.classList.toggle("stalled", stalled);
+    $("stalled").style.display = stalled ? "block" : "none";
+    const s = client.stats;
+    $("stTick").textContent = client.session.presentTick;
+    $("stConf").textContent = client.session.confirmedTick;
+    $("stRb").textContent = s.rollbacks;
+    $("stResim").textContent = s.resimmedTicks;
+    $("stVerified").textContent = s.verified;
+    $("stMismatch").textContent = s.mismatches;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+// ?room= joins directly (shareable links, old behavior); no params browses
+const params = new URLSearchParams(location.search);
+if (params.has("room") || params.has("module")) {
+  const room = params.get("room") ?? "lobby";
+  let known = null;
+  if (!params.get("module")) {
+    // an existing room may run a custom module — the listing knows
+    const listing = await fetchRooms();
+    known = listing?.rooms.find(r => r.room === room)?.module ?? null;
+  }
+  join_(room, params.get("module"), known);
+} else {
+  showBrowser();
+}
+</script>
+</body>
+</html>

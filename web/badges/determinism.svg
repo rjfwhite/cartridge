@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 214 26" width="214" height="26" font-family="ui-monospace,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="11.5">
+<rect width="214" height="26" rx="6" fill="#0e0e10"/>
+<path d="M93 0 h115 a6 6 0 0 1 6 6 v14 a6 6 0 0 1 -6 6 h-115 z" fill="#17171a"/>
+<rect x="0.5" y="0.5" width="213" height="25" rx="5.5" fill="none" stroke="#2c2c30"/>
+<text x="46.5" y="17.5" text-anchor="middle" fill="#8a8578">determinism</text>
+<text x="153.5" y="17.5" text-anchor="middle" fill="#f3c157">by construction</text>
+</svg>

@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<defs>
+  <linearGradient id="chrome512" x1="0" y1="198" x2="0" y2="334" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#ffffff"/>
+    <stop offset="0.45" stop-color="#d5dbe4"/>
+    <stop offset="0.52" stop-color="#7a828f"/>
+    <stop offset="0.6" stop-color="#eef1f6"/>
+    <stop offset="1" stop-color="#9aa2b0"/>
+  </linearGradient>
+  <linearGradient id="gold512" x1="0" y1="376" x2="0" y2="414" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#6b4a16"/>
+    <stop offset="0.35" stop-color="#f3c157"/>
+    <stop offset="0.75" stop-color="#c8912e"/>
+    <stop offset="1" stop-color="#7d5a1c"/>
+  </linearGradient>
+  <pattern id="grid512" width="32" height="32" patternUnits="userSpaceOnUse">
+    <path d="M32 0H0V32" fill="none" stroke="#141414" stroke-width="1"/>
+  </pattern>
+  <filter id="drop512" x="-30%" y="-30%" width="160%" height="160%">
+    <feGaussianBlur stdDeviation="16"/>
+  </filter>
+  <clipPath id="tile512"><rect width="512" height="512" rx="100"/></clipPath>
+  <clipPath id="label512"><rect x="136" y="188" width="240" height="156"/></clipPath>
+</defs>
+<g clip-path="url(#tile512)">
+  <rect width="512" height="512" fill="#0b0b0c"/>
+  <rect width="512" height="512" fill="url(#grid512)"/>
+
+  <!-- drop shadow -->
+  <path d="M126 102 H342 V134 H414 V430 H126 Z" fill="#000000" opacity="0.6" filter="url(#drop512)"/>
+
+  <!-- connector slot + gold fingers -->
+  <rect x="128" y="368" width="256" height="46" fill="#050505"/>
+  <rect x="140" y="376" width="22" height="38" fill="url(#gold512)"/>
+    <rect x="170" y="376" width="22" height="38" fill="url(#gold512)"/>
+    <rect x="200" y="376" width="22" height="38" fill="url(#gold512)"/>
+    <rect x="230" y="376" width="22" height="38" fill="url(#gold512)"/>
+    <rect x="260" y="376" width="22" height="38" fill="url(#gold512)"/>
+    <rect x="290" y="376" width="22" height="38" fill="url(#gold512)"/>
+    <rect x="320" y="376" width="22" height="38" fill="url(#gold512)"/>
+    <rect x="350" y="376" width="22" height="38" fill="url(#gold512)"/>
+
+  <!-- bone shell, notched top-right -->
+  <path d="M112 84 H328 V116 H400 V372 H112 Z" fill="#e9e4d8"/>
+  <rect x="112" y="84" width="216" height="8" fill="#fbf8f0"/>
+  <rect x="328" y="116" width="72" height="8" fill="#fbf8f0"/>
+  <rect x="112" y="84" width="8" height="288" fill="#f4efe3"/>
+  <rect x="392" y="124" width="8" height="248" fill="#beb6a3"/>
+  <rect x="112" y="364" width="288" height="8" fill="#b3ab98"/>
+
+  <!-- grip grooves -->
+  <rect x="128" y="124" width="256" height="7" fill="#c9c1ae"/><rect x="128" y="131" width="256" height="3" fill="#fbf8f0"/>
+    <rect x="128" y="140" width="256" height="7" fill="#c9c1ae"/><rect x="128" y="147" width="256" height="3" fill="#fbf8f0"/>
+    <rect x="128" y="156" width="256" height="7" fill="#c9c1ae"/><rect x="128" y="163" width="256" height="3" fill="#fbf8f0"/>
+    <rect x="128" y="172" width="256" height="7" fill="#c9c1ae"/><rect x="128" y="179" width="256" height="3" fill="#fbf8f0"/>
+
+  <!-- label: black well, rainbow band, chrome monogram -->
+  <rect x="132" y="184" width="248" height="164" fill="#b3ab98"/>
+  <rect x="136" y="188" width="240" height="156" fill="#0f0f11"/>
+  <g clip-path="url(#label512)">
+    <g transform="rotate(-5 256 300)">
+      <rect x="136" y="290" width="240" height="9" fill="#ff4f4f"/>
+      <rect x="136" y="299" width="240" height="9" fill="#ff9f2e"/>
+      <rect x="136" y="308" width="240" height="9" fill="#ffd93b"/>
+      <rect x="136" y="317" width="240" height="9" fill="#3fcf6e"/>
+      <rect x="136" y="326" width="240" height="9" fill="#3f8cff"/>
+      <rect x="136" y="335" width="240" height="9" fill="#9a6bff"/>
+    </g>
+  </g>
+  <g clip-path="url(#label512)">
+    <rect x="217" y="203" width="85" height="17" fill="#050505"/>
+    <rect x="200" y="220" width="119" height="17" fill="#050505"/>
+    <rect x="200" y="237" width="34" height="17" fill="#050505"/>
+    <rect x="285" y="237" width="34" height="17" fill="#050505"/>
+    <rect x="200" y="254" width="34" height="17" fill="#050505"/>
+    <rect x="200" y="271" width="34" height="17" fill="#050505"/>
+    <rect x="200" y="288" width="34" height="17" fill="#050505"/>
+    <rect x="285" y="288" width="34" height="17" fill="#050505"/>
+    <rect x="200" y="305" width="119" height="17" fill="#050505"/>
+    <rect x="217" y="322" width="85" height="17" fill="#050505"/>
+  </g>
+  <rect x="213" y="198" width="85" height="17" fill="url(#chrome512)"/>
+    <rect x="196" y="215" width="119" height="17" fill="url(#chrome512)"/>
+    <rect x="196" y="232" width="34" height="17" fill="url(#chrome512)"/>
+    <rect x="281" y="232" width="34" height="17" fill="url(#chrome512)"/>
+    <rect x="196" y="249" width="34" height="17" fill="url(#chrome512)"/>
+    <rect x="196" y="266" width="34" height="17" fill="url(#chrome512)"/>
+    <rect x="196" y="283" width="34" height="17" fill="url(#chrome512)"/>
+    <rect x="281" y="283" width="34" height="17" fill="url(#chrome512)"/>
+    <rect x="196" y="300" width="119" height="17" fill="url(#chrome512)"/>
+    <rect x="213" y="317" width="85" height="17" fill="url(#chrome512)"/>
+
+  <!-- screws -->
+  <circle cx="126" cy="356" r="7" fill="#cfc8b6"/><circle cx="126" cy="356" r="3" fill="#a59d8a"/>
+  <circle cx="386" cy="356" r="7" fill="#cfc8b6"/><circle cx="386" cy="356" r="3" fill="#a59d8a"/>
+
+  <!-- sheen -->
+  <path d="M0 0 H512 V128 L0 252 Z" fill="#ffffff" opacity="0.03"/>
+</g>
+</svg>

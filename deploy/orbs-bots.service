@@ -1,0 +1,13 @@
+[Unit]
+Description=ORBS house bots (6 orbs in the default room)
+After=cartridge-arcade.service
+Requires=cartridge-arcade.service
+
+[Service]
+WorkingDirectory=/opt/cartridge
+ExecStart=/usr/bin/node js/bots.mjs 6 orbs sumo ws://localhost:8632 http://localhost/cartridges/lua/site/luacart.wasm
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

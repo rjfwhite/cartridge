@@ -1,0 +1,15 @@
+{
+  "name": "Box3D",
+  "short_name": "Box3D",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "description": "214 rigid bodies of real 3D physics (Erin Catto's Box3D) — networked, predicted, rolled back. Drive your cube, watch the pyramid fall.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0b0c",
+  "theme_color": "#0b0b0c",
+  "cartridge": {
+    "module": "box3d.wasm",
+    "players": 4,
+    "hz": 60
+  }
+}

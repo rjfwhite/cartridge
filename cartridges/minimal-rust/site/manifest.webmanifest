@@ -1,0 +1,15 @@
+{
+  "name": "Minimal",
+  "short_name": "Minimal",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "description": "The original 4.5KB Rust cartridge: pellets, players, replication, desync detection, rollback — the whole idea in its smallest form.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0b0c",
+  "theme_color": "#0b0b0c",
+  "cartridge": {
+    "module": "minimal.wasm",
+    "players": 4,
+    "hz": 60
+  }
+}

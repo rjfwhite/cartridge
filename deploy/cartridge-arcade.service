@@ -1,0 +1,12 @@
+[Unit]
+Description=cartridge arcade (multi-room deterministic tick authority)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/cartridge
+ExecStart=/opt/cartridge/target/release/arcade --port 8632
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

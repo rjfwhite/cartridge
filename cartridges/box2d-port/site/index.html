@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="description" content="Classic 2D rigid bodies (Box2D 2.3 on the cartridge ABI) — a pyramid of boxes, four player cubes, deterministic to the bit.">
+<meta property="og:title" content="Box2D port · cartridge">
+<meta property="og:description" content="Classic 2D rigid bodies (Box2D 2.3 on the cartridge ABI) — a pyramid of boxes, four player cubes, deterministic to the bit.">
+<meta property="og:image" content="https://rjfwhite.github.io/cartridge/web/thumbs/box2dport.jpg">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Box2D port — 2D deterministic physics · cartridge</title>
+<style>
+  :root { color-scheme: dark; }
+  body { background:#0b0b0c; color:#d6d3cb; font:14px/1.5 ui-monospace,Menlo,monospace; margin:0; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; color:#fff; }
+  .sub { color:#8a8578; margin:0 0 16px; }
+  canvas { background:#070708; border:2px solid #232326; border-radius:4px; display:block; }
+  .stats { margin-top:8px; max-width:640px; display:flex; justify-content:space-between; color:#8a8578; }
+  .stats .v { color:#fff; }
+  code { color:#f3c157; }
+  body::after { content:""; display:block; height:8px; margin-top:28px; max-width:1000px;
+                border-top:1px solid #050505;
+                background:
+                  repeating-linear-gradient(90deg, transparent 0 16px, #0b0b0c 16px 24px),
+                  linear-gradient(180deg, #8a6420, #f3c157 45%, #b07d24); }
+</style>
+</head>
+<body>
+<h1>cartridge · Box2D port</h1>
+<p class="sub">classic 2D rigid bodies (Box2D 2.3) on the cartridge ABI — arrows/space drive the green box, bots drive the rest. deterministic to the bit: the hash below matches every other replica of this world.</p>
+<canvas id="c" width="640" height="480"></canvas>
+<div class="stats">
+  <span>tick <span class="v" id="tick">0</span></span>
+  <span>bodies <span class="v" id="bodies">0</span></span>
+  <span>state hash <span class="v" id="hash">—</span></span>
+</div>
+
+<script type="module">
+import { Replica, fnv32, hex } from "../../../js/console.js";
+
+// state layout (see box2d_cartridge.cpp): u32 tick, u32 nBodies,
+// then per body 5 f32: x, y, angle, hx, hy
+function parseBodies(replica) {
+  const dv = replica.stateView();
+  const n = dv.getUint32(4, true);
+  const bodies = [];
+  for (let i = 0; i < n; i++) {
+    const o = 8 + i * 20;
+    bodies.push({
+      x: dv.getFloat32(o, true), y: dv.getFloat32(o + 4, true),
+      a: dv.getFloat32(o + 8, true),
+      hx: dv.getFloat32(o + 12, true), hy: dv.getFloat32(o + 16, true),
+    });
+  }
+  return { tick: dv.getUint32(0, true), bodies };
+}
+
+// input byte: bit0=jump bit2=left bit3=right (mirrors the cartridge source)
+const held = new Set();
+addEventListener("keydown", e => held.add(e.code));
+addEventListener("keyup", e => held.delete(e.code));
+const localInput = () =>
+  ((held.has("Space") || held.has("ArrowUp")) ? 1 : 0) |
+  (held.has("ArrowLeft") ? 4 : 0) |
+  (held.has("ArrowRight") ? 8 : 0);
+
+function botInput(tick, player) { // same scripted bots as the demo suite
+  let x = (Math.imul((tick >>> 5) >>> 0, 2654435761) + Math.imul(player, 0x9e3779b9) + 12345) | 0;
+  x ^= x >>> 16; x = Math.imul(x, 0x45d9f3b); x ^= x >>> 16;
+  return x & 0xd; // jump/left/right bits only
+}
+
+const bytes = new Uint8Array(await (await fetch("box2dport.wasm")).arrayBuffer());
+const sim = await Replica.create(bytes);
+sim.init(42);
+
+const ctx = document.getElementById("c").getContext("2d");
+const COLORS = ["#6fd18a", "#8ec7ff", "#d8a7ff", "#ffd76f"];
+
+// world -> screen: fit the scene once from the first frame's bounds
+sim.step([0, 0, 0, 0]);
+let view = null;
+function fitView(bodies) {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const b of bodies) {
+    const r = Math.hypot(b.hx, b.hy);
+    x0 = Math.min(x0, b.x - r); x1 = Math.max(x1, b.x + r);
+    y0 = Math.min(y0, b.y - r); y1 = Math.max(y1, b.y + r);
+  }
+  const s = Math.min(640 / (x1 - x0 + 2), 480 / (y1 - y0 + 2));
+  return { s, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+}
+
+function draw({ tick, bodies }) {
+  view ??= fitView(bodies);
+  ctx.clearRect(0, 0, 640, 480);
+  bodies.forEach((b, i) => {
+    ctx.save();
+    ctx.translate(320 + (b.x - view.cx) * view.s, 240 - (b.y - view.cy) * view.s);
+    ctx.rotate(-b.a);
+    const w = b.hx * view.s, h = b.hy * view.s;
+    ctx.fillStyle = i >= bodies.length - 4 ? COLORS[i - (bodies.length - 4)] : "#3a4a5a";
+    ctx.fillRect(-w, -h, w * 2, h * 2);
+    ctx.strokeStyle = "#0a0d10";
+    ctx.strokeRect(-w, -h, w * 2, h * 2);
+    ctx.restore();
+  });
+  document.getElementById("tick").textContent = tick;
+  document.getElementById("bodies").textContent = bodies.length;
+  document.getElementById("hash").textContent = hex(sim.stateHash());
+}
+
+let last = performance.now(), acc = 0, tick = 1;
+function frame(now) {
+  acc += now - last; last = now;
+  while (acc >= 1000 / 60) {
+    acc -= 1000 / 60;
+    sim.step([localInput(), botInput(tick, 1), botInput(tick, 2), botInput(tick, 3)]);
+    tick++;
+  }
+  draw(parseBodies(sim));
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

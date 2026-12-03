@@ -1,0 +1,10 @@
+[package]
+name = "cartridge-console"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic WASM simulation host: replication, snapshots, rollback, desync detection"
+license = "MIT"
+
+[dependencies]
+wasmtime = "27"
+anyhow = "1"

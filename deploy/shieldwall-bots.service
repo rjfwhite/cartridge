@@ -1,0 +1,14 @@
+[Unit]
+Description=SHIELDWALL standing army (1999 war bots in room thefield)
+After=cartridge-arcade.service
+Requires=cartridge-arcade.service
+
+[Service]
+WorkingDirectory=/opt/cartridge
+ExecStart=/usr/bin/node js/bots.mjs 1999 thefield war ws://localhost:8632 http://localhost/cartridges/shieldwall/site/shieldwall.wasm
+Restart=always
+RestartSec=5
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

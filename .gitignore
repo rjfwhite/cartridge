@@ -1,0 +1,21 @@
+/target
+node_modules
+
+# large / regenerable vendor content (see vendor/PINNED_COMMITS.txt and
+# scripts/fetch-toolchain.sh). vendor/box3d-catto IS committed — it is
+# required to build the Box3D cartridges.
+/vendor/wasi-sdk-*
+/vendor/downloads
+/vendor/box2d-2.3.1
+/vendor/box3d.js
+
+# local scratch
+.playwright-mcp/
+*.png
+
+# committed documentation images
+!docs/img/*.png
+
+# committed brand assets (og:image social card, avatar)
+!web/banner.png
+!web/logo-512.png

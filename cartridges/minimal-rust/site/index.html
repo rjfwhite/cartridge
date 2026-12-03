@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="description" content="The original 4.5KB Rust cartridge: pellets, players, replication, desync detection, rollback — the whole idea in its smallest form.">
+<meta property="og:title" content="Minimal (Rust) · cartridge">
+<meta property="og:description" content="The original 4.5KB Rust cartridge: pellets, players, replication, desync detection, rollback — the whole idea in its smallest form.">
+<meta property="og:image" content="https://rjfwhite.github.io/cartridge/web/thumbs/minimal.jpg">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Minimal (Rust) — the whole idea at 4.5KB · cartridge</title>
+<style>
+  :root { color-scheme: dark; }
+  body { background:#0b0b0c; color:#d6d3cb; font:14px/1.5 ui-monospace,Menlo,monospace; margin:0; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; color:#fff; }
+  h2 { font-size:14px; margin:24px 0 8px; color:#f3c157; }
+  .sub { color:#8a8578; margin:0 0 16px; }
+  .panel { background:#131315; border:1px solid #232326; border-radius:8px; padding:14px 16px; margin-bottom:16px; max-width:860px; }
+  .views { display:flex; gap:20px; flex-wrap:wrap; }
+  .view h3 { font-size:13px; margin:0 0 6px; color:#a29d92; font-weight:normal; }
+  canvas { background:#070708; border:2px solid #232326; border-radius:4px; display:block; }
+  canvas.rollback { border-color:#ff9d4d; }
+  .stats { margin-top:8px; }
+  .stats div { display:flex; justify-content:space-between; max-width:384px; }
+  .stats .v { color:#fff; }
+  .ok { color:#6fd18a; } .bad { color:#ff7b72; } .warn { color:#ff9d4d; }
+  #feed { height:96px; overflow-y:auto; color:#8a8578; font-size:12px; margin-top:8px; }
+  #feed div { white-space:nowrap; }
+  code { color:#f3c157; }
+  table { border-collapse:collapse; }
+  td { padding:1px 12px 1px 0; }
+  td.v { color:#fff; }
+  body::after { content:""; display:block; height:8px; margin-top:28px; max-width:1000px;
+                border-top:1px solid #050505;
+                background:
+                  repeating-linear-gradient(90deg, transparent 0 16px, #0b0b0c 16px 24px),
+                  linear-gradient(180deg, #8a6420, #f3c157 45%, #b07d24); }
+</style>
+</head>
+<body>
+<h1>cartridge · Minimal</h1>
+<p class="sub">one deterministic WASM module · two hosts (wasmtime + this browser) · snapshot = linear memory</p>
+
+<div class="panel">
+  <h2 style="margin-top:0">cross-runtime determinism check</h2>
+  <p class="sub">same scenario as native <code>demo 1</code>: seed 42, 600 scripted ticks. Hashes must equal the wasmtime output.</p>
+  <table id="detTable">
+    <tr><td>module hash</td><td class="v" id="modHash">…</td></tr>
+    <tr><td>state hash after 600 ticks</td><td class="v" id="detState">…</td></tr>
+    <tr><td>full linear-memory hash</td><td class="v" id="detFull">…</td></tr>
+    <tr><td>final scores</td><td class="v" id="detScores">…</td></tr>
+  </table>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">live prediction + rollback</h2>
+  <p class="sub">you are <span style="color:#6fd18a">P0</span> (WASD / arrows, both views). Bot inputs P1–P3 reach the client <b id="delayLabel">20 ticks (~333ms)</b> late; it predicts hold-last and rolls back on misprediction (border flashes orange).</p>
+  <p class="sub">server→client latency: <input type="range" id="delaySlider" min="1" max="60" value="20" style="vertical-align:middle;width:240px"></p>
+  <div class="views">
+    <div class="view">
+      <h3>authoritative server</h3>
+      <canvas id="cvServer" width="384" height="384"></canvas>
+    </div>
+    <div class="view">
+      <h3>client — predicted present</h3>
+      <canvas id="cvClient" width="384" height="384"></canvas>
+    </div>
+  </div>
+  <div class="stats">
+    <div><span>tick</span><span class="v" id="stTick">0</span></div>
+    <div><span>rollbacks</span><span class="v" id="stRb">0</span></div>
+    <div><span>ticks re-simulated</span><span class="v" id="stResim">0</span></div>
+    <div><span>confirmed ticks verified vs server</span><span class="v"><span id="stVerified" class="ok">0</span> / <span id="stMismatch" class="bad">0</span> mismatches</span></div>
+  </div>
+  <div id="feed"></div>
+</div>
+
+<script type="module">
+// ---------------------------------------------------------------------------
+// mirrors of host/src/main.rs — must match bit for bit
+function fnv32(bytes) {
+  let h = 0x811c9dc5 | 0;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= bytes[i];
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+const hex = h => h.toString(16).padStart(8, "0");
+
+function scriptedInput(tick, player) {
+  let x = (Math.imul(tick >>> 3, 2654435761) + Math.imul(player, 0x9e3779b9) + 12345) | 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x45d9f3b);
+  x ^= x >>> 16;
+  return x & 0xf;
+}
+
+// ---------------------------------------------------------------------------
+// the browser host — speaks the same tiny ABI as the wasmtime host
+class Replica {
+  static async create(wasmBytes) {
+    const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+    return new Replica(instance);
+  }
+  constructor(instance) {
+    this.exp = instance.exports;
+    this.mem = instance.exports.memory;
+    this.inputOff = this.exp.input_ptr();
+    this.stateOff = this.exp.state_ptr();
+    this.stateLen = this.exp.state_len();
+    this.eventsOff = this.exp.events_ptr();
+  }
+  init(seed) { this.exp.init(seed); }
+  step(inputs) {
+    new Uint8Array(this.mem.buffer, this.inputOff, 4).set(inputs);
+    return this.exp.step();
+  }
+  // the tick's events: n length-prefixed byte records (u32 LE len + payload)
+  events(n) {
+    const dv = new DataView(this.mem.buffer);
+    const out = [];
+    let p = this.eventsOff;
+    for (let i = 0; i < n; i++) {
+      const len = dv.getUint32(p, true); p += 4;
+      out.push(new Uint8Array(this.mem.buffer, p, len)); p += len;
+    }
+    return out;
+  }
+  state() {
+    const dv = new DataView(this.mem.buffer, this.stateOff, this.stateLen);
+    const players = [], pellets = [];
+    for (let i = 0; i < 4; i++)
+      players.push({ x: dv.getInt32(8+i*12, true), y: dv.getInt32(12+i*12, true), score: dv.getUint32(16+i*12, true) });
+    for (let j = 0; j < 16; j++)
+      pellets.push({ x: dv.getInt32(56+j*8, true), y: dv.getInt32(60+j*8, true) });
+    return { tick: dv.getUint32(0, true), players, pellets };
+  }
+  stateHash() { return fnv32(new Uint8Array(this.mem.buffer, this.stateOff, this.stateLen)); }
+  fullHash() { return fnv32(new Uint8Array(this.mem.buffer)); }
+  // rollback machinery: a snapshot IS the linear memory
+  snapshot() { return new Uint8Array(this.mem.buffer.slice(0)); }
+  restore(snap) { new Uint8Array(this.mem.buffer).set(snap); }
+}
+
+const wasmBytes = new Uint8Array(await (await fetch("minimal.wasm")).arrayBuffer());
+document.getElementById("modHash").textContent = hex(fnv32(wasmBytes));
+
+// ---------------------------------------------------------------------------
+// determinism check: identical scenario to native demo 1
+{
+  const r = await Replica.create(wasmBytes);
+  r.init(42);
+  for (let t = 0; t < 600; t++)
+    r.step([0,1,2,3].map(p => scriptedInput(t, p)));
+  document.getElementById("detState").textContent = hex(r.stateHash());
+  document.getElementById("detFull").textContent = hex(r.fullHash());
+  document.getElementById("detScores").textContent =
+    JSON.stringify(r.state().players.map(p => p.score));
+}
+
+// ---------------------------------------------------------------------------
+// live demo: in-page "server" + "client" with artificial input delay.
+// DELAY is adjustable at runtime, so the client tracks a "confirmed frontier"
+// instead of assuming auth always arrives exactly DELAY ticks late; rings are
+// sized for the max delay.
+let DELAY = 20;
+const MAX_DELAY = 60, RING = MAX_DELAY + 4, FP = 16, GRID = 64, CELL = 6;
+const COLORS = ["#6fd18a", "#8ec7ff", "#d8a7ff", "#ffd76f"];
+const botInput = (t, p) => scriptedInput(t >>> 2, p); // bots turn every ~32 ticks
+
+const server = await Replica.create(wasmBytes);
+const client = await Replica.create(wasmBytes);
+server.init(42);
+client.init(42);
+
+const snaps = new Array(RING), usedInputs = new Array(RING),
+      authBuf = new Array(RING), serverHist = new Array(RING);
+let t = 0, confirmed = -1, lastKnown = [0, 0, 0];
+const stats = { rollbacks: 0, resim: 0, verified: 0, mismatches: 0 };
+let rollbackFlash = 0;
+
+const delaySlider = document.getElementById("delaySlider");
+const delayLabel = document.getElementById("delayLabel");
+delaySlider.addEventListener("input", () => {
+  DELAY = +delaySlider.value;
+  delayLabel.textContent = `${DELAY} ticks (~${Math.round(DELAY * 1000 / 60)}ms)`;
+});
+
+const keys = new Set();
+addEventListener("keydown", e => { keys.add(e.key.toLowerCase()); if (e.key.startsWith("Arrow")) e.preventDefault(); });
+addEventListener("keyup",   e => keys.delete(e.key.toLowerCase()));
+const keyBits = () =>
+  ((keys.has("w") || keys.has("arrowup"))    ? 1 : 0) |
+  ((keys.has("s") || keys.has("arrowdown"))  ? 2 : 0) |
+  ((keys.has("a") || keys.has("arrowleft"))  ? 4 : 0) |
+  ((keys.has("d") || keys.has("arrowright")) ? 8 : 0);
+
+const feed = document.getElementById("feed");
+function logEvent(msg) {
+  const d = document.createElement("div");
+  d.textContent = msg;
+  feed.prepend(d);
+  while (feed.children.length > 40) feed.lastChild.remove();
+}
+
+function stateHashOfSnapshot(snap) {
+  return fnv32(snap.subarray(client.stateOff, client.stateOff + client.stateLen));
+}
+
+function tickOnce() {
+  const trueInp = [keyBits(), botInput(t, 1), botInput(t, 2), botInput(t, 3)];
+
+  // --- server: the authoritative truth
+  serverHist[t % RING] = server.stateHash();
+  authBuf[t % RING] = trueInp;
+  const nEv = server.step(trueInp);
+  for (const ev of server.events(nEv)) {
+    const dv = new DataView(ev.buffer, ev.byteOffset, ev.byteLength);
+    if (ev[0] === 1)      // PELLET_EATEN: kind u8, player u8, pellet u16, score u32
+      logEvent(`tick ${t}: P${ev[1]} ate pellet ${dv.getUint16(2, true)} (score ${dv.getUint32(4, true)})`);
+    else if (ev[0] === 2) // PELLET_SPAWNED: kind u8, pellet u16, x i32, y i32
+      logEvent(`tick ${t}: pellet ${dv.getUint16(1, true)} respawned at (${dv.getInt32(3, true) >> 16}, ${dv.getInt32(7, true) >> 16})`);
+  }
+
+  // --- client: everything up to tick t-DELAY is authoritative by now.
+  // Advance the confirmed frontier (may confirm several ticks at once if the
+  // slider just lowered the latency, or none for a while if it raised it).
+  const target = Math.min(t - DELAY, t - 1);
+  while (confirmed < target) {
+    const a = ++confirmed;
+    const auth = authBuf[a % RING];
+    const used = usedInputs[a % RING];
+    if (used[1] !== auth[1] || used[2] !== auth[2] || used[3] !== auth[3]) {
+      stats.rollbacks++;
+      rollbackFlash = 8;
+      client.restore(snaps[a % RING]);           // time travel: restore memory
+      for (let t2 = a; t2 < t; t2++) {           // re-simulate to the present
+        snaps[t2 % RING] = client.snapshot();
+        const inp = t2 === a ? auth.slice()
+          : [usedInputs[t2 % RING][0], auth[1], auth[2], auth[3]];
+        usedInputs[t2 % RING] = inp;
+        client.step(inp);
+        stats.resim++;
+      }
+    }
+    // desync detector: client's now-confirmed tick must hash-match the server
+    if (stateHashOfSnapshot(snaps[a % RING]) === serverHist[a % RING]) stats.verified++;
+    else stats.mismatches++;
+    lastKnown = [auth[1], auth[2], auth[3]];
+  }
+
+  // --- client: predict-and-step the current tick
+  snaps[t % RING] = client.snapshot();
+  usedInputs[t % RING] = [trueInp[0], ...lastKnown];
+  client.step(usedInputs[t % RING]);
+  t++;
+}
+
+function draw(cv, replica) {
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#0a0d10";
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  const s = replica.state();
+  ctx.fillStyle = "#3a4550";
+  for (const p of s.pellets)
+    ctx.fillRect((p.x >> FP) * CELL + 2, (p.y >> FP) * CELL + 2, 2, 2);
+  s.players.forEach((p, i) => {
+    ctx.fillStyle = COLORS[i];
+    ctx.fillRect((p.x / (1 << FP)) * CELL - 2, (p.y / (1 << FP)) * CELL - 2, 8, 8);
+    ctx.fillText(`P${i} ${p.score}`, 6, 14 + i * 14);
+  });
+}
+
+const cvServer = document.getElementById("cvServer");
+const cvClient = document.getElementById("cvClient");
+let acc = 0, last = performance.now();
+function frame(now) {
+  acc += now - last; last = now;
+  acc = Math.min(acc, 200);
+  while (acc >= 1000 / 60) { tickOnce(); acc -= 1000 / 60; }
+  draw(cvServer, server);
+  draw(cvClient, client);
+  cvClient.classList.toggle("rollback", rollbackFlash-- > 0);
+  document.getElementById("stTick").textContent = t;
+  document.getElementById("stRb").textContent = stats.rollbacks;
+  document.getElementById("stResim").textContent = stats.resim;
+  document.getElementById("stVerified").textContent = stats.verified;
+  document.getElementById("stMismatch").textContent = stats.mismatches;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

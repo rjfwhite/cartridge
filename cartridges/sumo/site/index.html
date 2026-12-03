@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0a0d10">
+<meta name="description" content="Capsule sumo on a floor that falls away — 1000 crates, rounds, kill feed. Every browser runs the full deterministic sim.">
+<meta property="og:title" content="PILLDRIVER · cartridge">
+<meta property="og:description" content="Capsule sumo on a floor that falls away — 1000 crates, rounds, kill feed. Every browser runs the full deterministic sim.">
+<meta property="og:image" content="https://rjfwhite.github.io/cartridge/web/thumbs/pilldriver.jpg">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<title>PILLDRIVER — capsule sumo on a falling floor · cartridge</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { background:#0a0d10; color:#cdd6e0; font:14px/1.5 ui-monospace,Menlo,monospace; margin:0; overflow:hidden; }
+
+  #cv { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+
+  /* mobile controls: shown only on coarse pointers */
+  #stick { position:fixed; width:128px; height:128px; border-radius:50%; border:2px solid rgba(142,199,255,0.35);
+           background:rgba(23,29,36,0.35); display:none; pointer-events:none; z-index:5;
+           transform:translate(-50%,-50%); backdrop-filter:blur(2px); }
+  #knob { position:absolute; left:50%; top:50%; width:52px; height:52px; border-radius:50%;
+          background:rgba(142,199,255,0.5); transform:translate(-50%,-50%); }
+  #boomBtn { position:fixed; right:22px; bottom:86px; width:92px; height:92px; border-radius:50%;
+             background:rgba(255,157,77,0.22); border:2px solid rgba(255,157,77,0.55);
+             display:none; align-items:center; justify-content:center; font-size:38px; z-index:5;
+             touch-action:none; user-select:none; -webkit-user-select:none; }
+  #boomBtn.cooling { border-color:#3a4450; background:rgba(23,29,36,0.5); filter:grayscale(1) opacity(0.6); }
+  #boomBtn span { color:#fff; font-size:26px; font-weight:bold; text-shadow:0 1px 3px #000; }
+  body.touch #boomBtn { display:flex; }
+
+  /* the rollback / stall vignette: a border of light around the whole view */
+  #flash { position:fixed; inset:0; pointer-events:none; transition:box-shadow .12s; }
+  #flash.rollback { box-shadow: inset 0 0 42px rgba(255,157,77,0.55); }
+  #flash.stalled { box-shadow: inset 0 0 60px rgba(255,123,114,0.6); }
+
+  .overlay { position:fixed; pointer-events:none; }
+
+  #topbar { top:0; left:0; right:0; display:flex; align-items:center; gap:10px; padding:12px 16px;
+            background:linear-gradient(rgba(10,13,16,0.85), rgba(10,13,16,0)); }
+  #brand { color:#fff; font-weight:bold; letter-spacing:1px; }
+  #brand span { color:#7a8794; font-weight:normal; letter-spacing:0; }
+  #hud { display:flex; gap:8px; flex-wrap:wrap; }
+  .chip { display:flex; align-items:center; gap:6px; background:rgba(10,13,16,0.65); border:1px solid #26303a;
+          border-radius:4px; padding:2px 10px; backdrop-filter:blur(4px); }
+  .chip .dot { width:10px; height:10px; border-radius:2px; }
+  .chip .score { color:#fff; font-weight:bold; }
+  .chip.dead { opacity:0.35; }
+  .chip.you { border-color:#8ec7ff; }
+  #roundInfo { margin-left:auto; color:#aab6c2; background:rgba(10,13,16,0.65); border:1px solid #26303a;
+               border-radius:4px; padding:2px 10px; backdrop-filter:blur(4px); }
+  #roundInfo b { color:#fff; }
+  #dropWarn { color:#ff9d4d; }
+
+  #banner { inset:0; display:none; align-items:center; justify-content:center; font-size:42px; color:#fff;
+            text-shadow:0 2px 18px #000; letter-spacing:3px; background:rgba(10,13,16,0.35); }
+
+  #feed { left:16px; bottom:14px; width:min(420px, 44vw); max-height:132px; overflow:hidden;
+          display:flex; flex-direction:column; justify-content:flex-end;
+          font-size:12px; color:#aab6c2; text-shadow:0 1px 3px #000; }
+  #feed div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  #netline { right:16px; bottom:14px; text-align:right; font-size:12px; color:#5a6772; text-shadow:0 1px 3px #000; }
+  #netline .v { color:#aab6c2; }
+
+  /* perf side menu: per-stage timing rows, opened by the edge tab or P */
+  #perfTab { position:fixed; top:50%; right:0; z-index:6; transform:translateY(-50%);
+             writing-mode:vertical-rl; padding:10px 3px; background:rgba(23,29,36,0.8);
+             border:1px solid #26303a; border-right:none; border-radius:6px 0 0 6px;
+             color:#7a8794; cursor:pointer; user-select:none; -webkit-user-select:none;
+             letter-spacing:2px; font-size:11px; }
+  #perfTab:hover { color:#fff; border-color:#8ec7ff; }
+  #perfPanel { position:fixed; top:56px; right:0; bottom:44px; z-index:6; width:308px;
+               background:rgba(13,17,21,0.92); border:1px solid #26303a; border-right:none;
+               border-radius:8px 0 0 8px; backdrop-filter:blur(6px); overflow-y:auto;
+               font-size:11.5px; color:#aab6c2; display:none; }
+  body.perf-open #perfPanel { display:block; }
+  body.perf-open #perfTab { display:none !important; }
+  #perfHead { display:flex; align-items:baseline; gap:6px; padding:10px 12px 6px; color:#7a8794; }
+  #perfHead b { color:#fff; font-size:18px; }
+  #perfClose { margin-left:auto; cursor:pointer; padding:0 4px; color:#7a8794; }
+  #perfClose:hover { color:#fff; }
+  .pSec { padding:8px 12px 3px; color:#5a6772; letter-spacing:1.5px; font-size:9.5px;
+          text-transform:uppercase; border-top:1px solid #1d2732; margin-top:5px; }
+  .pRow { display:flex; align-items:center; gap:8px; padding:1.5px 12px; }
+  .pRow .pl { width:86px; color:#7a8794; flex:none; }
+  .pRow .pv { width:76px; text-align:right; color:#cdd6e0; flex:none; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .pRow .pb { flex:1; height:4px; background:#141a20; border-radius:2px; overflow:hidden; }
+  .pRow .pb i { display:block; height:100%; width:0; background:#8ec7ff; border-radius:2px; }
+  #pfWorst { padding:3px 12px 10px; color:#7a8794; line-height:1.45; white-space:pre-line; }
+  #pfWorst b { color:#cdd6e0; font-weight:normal; }
+  .ok { color:#6fd18a; } .bad { color:#ff7b72; }
+
+  #hint { left:0; right:0; bottom:52px; text-align:center; color:#7a8794; font-size:13px;
+          text-shadow:0 1px 3px #000; transition:opacity 1.2s; }
+  kbd { background:rgba(29,39,50,0.8); border:1px solid #26303a; border-radius:3px; padding:0 5px; color:#fff; }
+
+  #stalledMsg { top:64px; left:0; right:0; text-align:center; color:#ff7b72; display:none; text-shadow:0 1px 3px #000; }
+
+  /* the join modal: room browser + connect progress, centered over the void */
+  #modal { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+           background:radial-gradient(ellipse at center, rgba(16,20,24,0.55), rgba(10,13,16,0.92)); }
+  #modalCard { background:#171d24; border:1px solid #26303a; border-radius:10px; padding:22px 26px;
+               width:min(560px, 92vw); box-shadow:0 12px 48px rgba(0,0,0,0.5); }
+  #modalCard h1 { font-size:22px; margin:0 0 2px; color:#fff; letter-spacing:2px; }
+  #modalCard .sub { color:#7a8794; margin:0 0 14px; font-size:13px; }
+  table.rooms { border-collapse:collapse; width:100%; margin:4px 0 12px; }
+  .rooms th { color:#7a8794; font-weight:normal; }
+  .rooms th, .rooms td { padding:4px 10px 4px 0; border-bottom:1px solid #26303a; text-align:left; }
+  .rooms td.n { color:#fff; }
+  button { background:#1d2732; color:#cdd6e0; border:1px solid #26303a; border-radius:4px; padding:3px 12px; font:inherit; cursor:pointer; }
+  button:hover { border-color:#8ec7ff; color:#fff; }
+  input { background:#0a0d10; color:#fff; border:1px solid #26303a; border-radius:4px; padding:3px 8px; font:inherit; }
+  #createRow { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  #status { color:#ff9d4d; min-height:1.5em; }
+  #bar { height:8px; background:#0a0d10; border:1px solid #26303a; border-radius:4px; overflow:hidden; margin-top:8px; display:none; }
+  #barFill { height:100%; width:0%; background:#8ec7ff; transition:width .1s linear; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="flash"></div>
+<div id="stick"><div id="knob"></div></div>
+<div id="boomBtn">💥</div>
+
+<div class="overlay" id="topbar" style="display:none">
+  <span id="brand">PILLDRIVER <span id="brandRoom"></span></span>
+  <div id="hud"></div>
+  <span id="roundInfo"></span>
+</div>
+<div class="overlay" id="banner"></div>
+<div class="overlay" id="stalledMsg">connection stalled — waiting for the arcade…</div>
+<div class="overlay" id="feed"></div>
+<div class="overlay" id="netline" style="display:none">
+  <div><span id="stSlot" class="v"></span> · tick <span id="stTick" class="v">0</span> (conf <span id="stConf" class="v">0</span>) · rb <span id="stRb" class="v">0</span> · verified <span id="stVerified" class="ok">0</span>/<span id="stMismatch" class="bad">0</span></div>
+</div>
+<div id="perfTab" style="display:none">perf</div>
+<div id="perfPanel"></div>
+<div class="overlay" id="hint" style="display:none"><span id="hintKeys"><kbd>W A S D</kbd> / arrows shove · hold <kbd>space</kbd> to <b>PULL</b>, release to <b>BOOM</b></span> · last pill standing takes the round · <kbd>P</kbd> perf</div>
+
+<div id="modal">
+  <div id="modalCard">
+    <h1>PILLDRIVER</h1>
+    <p class="sub">shove the other pills into the void — the floor falls away, the center is forever. A deterministic multiplayer game: the arcade seals input frames, every browser runs the full 3124-body sim, hashes must agree. One wasm file, hosted by this site.</p>
+    <div id="browser" style="display:none">
+      <b>pilldriver rooms</b> <span class="sub" id="roomsNote"></span>
+      <table class="rooms" id="roomTable" style="display:none">
+        <thead><tr><th>room</th><th>players</th><th>tick</th><th></th></tr></thead>
+        <tbody id="roomRows"></tbody>
+      </table>
+      <div id="createRow">
+        <input id="newRoom" placeholder="room name" maxlength="32" pattern="[a-zA-Z0-9_-]+">
+        <button id="createBtn">create / join</button>
+        <span class="sub" style="margin:0">— or join <a href="#" id="joinMain" style="color:#8ec7ff">the dohyō</a></span>
+      </div>
+    </div>
+    <div id="status"></div>
+    <div id="bar"><div id="barFill"></div></div>
+  </div>
+</div>
+
+<script type="module">
+import { ArcadeClient } from "../../../js/client.js";
+import { fnv32, hex } from "../../../js/console.js";
+import { parseBodies, parseGame, parseEvents, fillAliveMask, createRenderer, PLAYER_COLORS, SLOT_NAMES } from "./render.js";
+
+const $ = id => document.getElementById(id);
+const status = $("status"), cv = $("cv");
+
+// this game is one wasm file, hosted by this site. Rooms are created with
+// module=<this URL>, so ANY arcade can run it — the game brings its own sim.
+const MODULE_URL = new URL("sumo.wasm", location.href).href;
+const wasmBytes = await (await fetch("sumo.wasm")).arrayBuffer();
+const MODULE_HASH = fnv32(new Uint8Array(wasmBytes));
+
+// hosted = served from a real host (any scheme). On https everything must
+// ride the same-origin /seq proxy (wss; browsers block ws: from secure
+// pages); on plain http we also try the arcade port directly.
+const secure = location.protocol === "https:";
+const hosted = !["localhost", "127.0.0.1", ""].includes(location.hostname);
+const wsBases = hosted
+  ? (secure ? [`wss://${location.host}/seq`]
+            : [`ws://${location.host}/seq`, `ws://${location.hostname}:8632`])
+  : ["ws://localhost:8632"];
+const httpBases = hosted
+  ? (secure ? [`${location.origin}/seq`]
+            : [`${location.origin}/seq`, `http://${location.hostname}:8632`])
+  : ["http://localhost:8632"];
+
+const keys = new Set();
+addEventListener("keydown", e => { keys.add(e.key.toLowerCase()); if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault(); });
+addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+// mobile: a dynamic joystick (left half of the screen — appears under your
+// thumb, 8-way quantized to the same bits as WASD) and a BOOM button.
+let stickBits = 0, boomTouch = false;
+const isTouch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+if (isTouch) {
+  document.body.classList.add("touch");
+  addEventListener("DOMContentLoaded", () => {
+    const hk = document.getElementById("hintKeys");
+    if (hk) hk.innerHTML = "drag the left side to move · hold <b>💥</b> to pull, release to BOOM";
+  });
+}
+{
+  const stickEl = $("stick"), knob = $("knob"), boomBtn = $("boomBtn");
+  let stickId = null, baseX = 0, baseY = 0;
+  const SECTOR_BITS = [0x08, 0x0a, 0x02, 0x06, 0x04, 0x14, 0x10, 0x18]; // R,RU,U,LU,L,LD,D,RD
+  const onTouch = e => {
+    let handled = false;
+    for (const t of e.changedTouches) {
+      if (e.type === "touchstart" && stickId === null && t.clientX < innerWidth * 0.55) {
+        stickId = t.identifier;
+        baseX = t.clientX; baseY = t.clientY;
+        stickEl.style.left = baseX + "px";
+        stickEl.style.top = baseY + "px";
+        stickEl.style.display = "block";
+        knob.style.transform = "translate(-50%,-50%)";
+        stickBits = 0;
+        handled = true;
+      } else if (t.identifier === stickId) {
+        if (e.type === "touchmove") {
+          let dx = t.clientX - baseX, dy = t.clientY - baseY;
+          const len = Math.hypot(dx, dy);
+          const cl = Math.min(len, 46);
+          knob.style.transform = `translate(calc(-50% + ${len ? dx / len * cl : 0}px), calc(-50% + ${len ? dy / len * cl : 0}px))`;
+          if (len < 16) stickBits = 0;
+          else {
+            const ang = Math.atan2(-dy, dx); // screen-up = +90deg
+            const sector = Math.round(ang / (Math.PI / 4)) & 7;
+            stickBits = SECTOR_BITS[(sector + 8) & 7];
+          }
+        } else { // touchend / touchcancel
+          stickId = null;
+          stickBits = 0;
+          stickEl.style.display = "none";
+        }
+        handled = true;
+      }
+    }
+    if (handled) e.preventDefault();
+  };
+  for (const ev of ["touchstart", "touchmove", "touchend", "touchcancel"])
+    addEventListener(ev, onTouch, { passive: false });
+  boomBtn.addEventListener("touchstart", e => { boomTouch = true; e.preventDefault(); e.stopPropagation(); }, { passive: false });
+  boomBtn.addEventListener("touchend", e => { boomTouch = false; e.preventDefault(); e.stopPropagation(); }, { passive: false });
+}
+
+const keyBits = () =>
+  (((keys.has(" ")) || boomTouch) ? 0x01 : 0) |
+  ((keys.has("w") || keys.has("arrowup")) ? 0x02 : 0) |
+  ((keys.has("a") || keys.has("arrowleft")) ? 0x04 : 0) |
+  ((keys.has("d") || keys.has("arrowright")) ? 0x08 : 0) |
+  ((keys.has("s") || keys.has("arrowdown")) ? 0x10 : 0) |
+  stickBits;
+
+// ---------------- room browser (sumo rooms only) ----------------
+
+let browsing = false;
+async function fetchRooms() {
+  for (const base of httpBases) {
+    try {
+      const r = await fetch(base, { signal: AbortSignal.timeout(3000) });
+      if (r.ok) return await r.json();
+    } catch {}
+  }
+  return null;
+}
+
+async function refreshRooms() {
+  if (!browsing) return;
+  const listing = await fetchRooms();
+  if (!browsing) return;
+  const note = $("roomsNote"), table = $("roomTable"), rows = $("roomRows");
+  const sumoRooms = listing?.rooms.filter(r => (r.module_hash >>> 0) === MODULE_HASH) ?? [];
+  if (!listing) {
+    note.textContent = "— arcade unreachable; is it running?";
+    table.style.display = "none";
+  } else if (sumoRooms.length === 0) {
+    note.textContent = "— none yet; create one below";
+    table.style.display = "none";
+  } else {
+    note.textContent = `— ${listing.mode} @ ${listing.hz}Hz`;
+    table.style.display = "table";
+    rows.replaceChildren(...sumoRooms.map(r => {
+      const tr = document.createElement("tr");
+      const join = document.createElement("button");
+      join.textContent = r.players < r.slots ? "join" : "watch";
+      join.onclick = () => join_(r.room);
+      for (const [i, c] of [r.room, `${r.players} / ${r.slots}`, r.tick].entries()) {
+        const td = document.createElement("td");
+        if (i === 0) td.className = "n";
+        td.textContent = c;
+        tr.appendChild(td);
+      }
+      tr.appendChild(document.createElement("td")).appendChild(join);
+      return tr;
+    }));
+  }
+  setTimeout(refreshRooms, 2000);
+}
+
+function showBrowser() {
+  browsing = true;
+  $("browser").style.display = "block";
+  $("joinMain").onclick = e => { e.preventDefault(); join_("dohyo"); };
+  $("createBtn").onclick = () => {
+    const name = $("newRoom").value.trim();
+    if (!/^[a-zA-Z0-9_-]{1,32}$/.test(name)) { $("newRoom").focus(); return; }
+    join_(name);
+  };
+  $("newRoom").addEventListener("keydown", e => { if (e.key === "Enter") $("createBtn").click(); });
+  refreshRooms();
+}
+
+// ---------------- join ----------------
+
+const mb = n => `${(n / 1048576).toFixed(1)} MB`;
+function onProgress(p) {
+  const bar = $("bar"), fill = $("barFill");
+  if (p.stage === "joining") status.textContent = "joined — waiting for welcome…";
+  else if (p.stage === "snapshot") {
+    status.textContent = `downloading world snapshot… ${mb(p.received)} / ${mb(p.total ?? 0)}`;
+    bar.style.display = "block";
+    fill.style.width = `${p.total ? Math.round(100 * p.received / p.total) : 0}%`;
+  } else if (p.stage === "inflate") status.textContent = "decompressing snapshot…";
+  else if (p.stage === "compile") { bar.style.display = "none"; status.textContent = "building prediction session…"; }
+}
+
+const feedLines = [];
+function feed(html) {
+  feedLines.push(html);
+  $("feed").innerHTML = feedLines.slice(-7).map(l => `<div>${l}</div>`).join("");
+}
+const tag = s => `<span style="color:rgb(${PLAYER_COLORS[s]})">${SLOT_NAMES[s]}</span>`;
+
+async function join_(room) {
+  browsing = false;
+  $("browser").style.display = "none";
+  history.replaceState(null, "", location.pathname + `?room=${encodeURIComponent(room)}` + (location.search.includes("dpr=") ? `&dpr=${new URLSearchParams(location.search).get("dpr")}` : ""));
+  try {
+    // rooms are created with this site's module URL: the game brings its sim
+    const path = `/${encodeURIComponent(room)}?module=${encodeURIComponent(MODULE_URL)}`;
+    let client, lastErr;
+    for (const base of wsBases) {
+      status.textContent = `connecting to ${base}${path} …`;
+      try {
+        client = await ArcadeClient.connect(`${base}${path}`, wasmBytes, {
+          onProgress,
+          relevantInputs: fillAliveMask, // dead/vacant slots can't trigger rollbacks
+
+          onConfirmedEvents: (tick, events) => {
+            // exactly-once: safe for the kill feed (predicted events are not)
+            for (const ev of parseEvents(events)) {
+              if (ev.kind === "knockout") {
+                const name = p => p >= 200 ? '<span style="color:#7fae5f">zombie</span>' : tag(p);
+                feed(ev.attacker === 0xff
+                  ? `${name(ev.player)} fell into the void`
+                  : `${name(ev.attacker)} smoked ${ev.player >= 200 ? "a " : ""}${name(ev.player)}`);
+              } else if (ev.kind === "roundEnd") {
+                feed(ev.winner === 0xff
+                  ? `round ${ev.round + 1}: <b>draw</b>`
+                  : `round ${ev.round + 1} goes to ${tag(ev.winner)}`);
+              }
+            }
+          },
+        });
+        break;
+      } catch (e) { lastErr = e; }
+    }
+    if (!client) throw lastErr;
+    run(client);
+  } catch (e) {
+    $("bar").style.display = "none";
+    $("browser").style.display = "block";
+    browsing = true;
+    refreshRooms();
+    status.textContent = `could not connect: ${e.message} — is the arcade running? (cargo run -p cartridge-arcade --release)`;
+  }
+}
+
+// ---------------- the game ----------------
+
+function run(client) {
+  $("modal").style.display = "none";
+  $("topbar").style.display = "flex";
+  $("netline").style.display = "block";
+  $("hint").style.display = "block";
+  setTimeout(() => { $("hint").style.opacity = "0"; }, 9000);
+  $("brandRoom").textContent = `· ${client.room}`;
+  $("stSlot").textContent =
+    client.slot >= 0 ? `you are ${SLOT_NAMES[client.slot]}` : "observer (slots full)";
+
+  // 100 players: one chip for YOU, an alive counter, and the top-5 scores
+  const youChip = document.createElement("div");
+  youChip.className = "chip you";
+  youChip.innerHTML = client.slot >= 0
+    ? `<span class="dot" style="background:rgb(${PLAYER_COLORS[client.slot]})"></span>${SLOT_NAMES[client.slot]} (you) <span class="score">0</span>`
+    : `observer`;
+  $("hud").appendChild(youChip);
+  const aliveChip = document.createElement("div");
+  aliveChip.className = "chip";
+  $("hud").appendChild(aliveChip);
+  const topChip = document.createElement("div");
+  topChip.className = "chip";
+  $("hud").appendChild(topChip);
+
+  const info = $("roundInfo");
+
+  const render = createRenderer(cv);
+  addEventListener("resize", () => render.resize());
+  let rollbackFlash = 0;
+
+  const FX_LIFE = 20;
+  const hitFx = [];
+  function agedFx(now) {
+    let w = 0;
+    for (const f of hitFx) if (now - f.born < FX_LIFE) hitFx[w++] = f;
+    hitFx.length = w;
+    return hitFx.map(f => ({ ...f, age: (now - f.born) / FX_LIFE }));
+  }
+
+  // per-stage frame instrumentation, flushed to the perf side panel once a
+  // second. Steady stages read as per-frame averages; bursty work (rollback
+  // resim, confirmed catch-up inside ws.onmessage) reads as totals for the
+  // second. The worst frame of each second is captured WITH its stage
+  // attribution — hitches live there; a per-second average would erase them.
+  const perf = { frames: 0, ticks: 0, work: 0, sim: 0, parse: 0, hud: 0,
+                 corrMax: 0, long: 0, worst: null, lastRb: 0,
+                 lastFlush: performance.now() };
+
+  // the side panel: one row per stage — label · value · bar. Per-frame rows
+  // scale their bar against a 60Hz frame; per-second rows against a 50ms/s
+  // budget (full bar = ~1ms of every frame). Bar goes amber then red as the
+  // stage eats the budget.
+  const FRAME_BUDGET = 16.7, SEC_BUDGET = 50;
+  const perfRows = {};
+  function perfPanelBuild() {
+    const panel = $("perfPanel");
+    panel.innerHTML = `<div id="perfHead"><b id="pfFps">—</b> fps · <span id="pfCpu">—</span><span id="perfClose">×</span></div>`;
+    const sec = t => { const d = document.createElement("div"); d.className = "pSec"; d.textContent = t; panel.appendChild(d); };
+    const row = (id, label, budget) => {
+      const r = document.createElement("div");
+      r.className = "pRow";
+      r.innerHTML = `<span class="pl">${label}</span><span class="pv">—</span><span class="pb"><i></i></span>`;
+      panel.appendChild(r);
+      perfRows[id] = { v: r.querySelector(".pv"), b: r.querySelector(".pb i"), budget };
+    };
+    sec("sim · per frame");
+    row("sim", "total", FRAME_BUDGET); row("step", "wasm step", FRAME_BUDGET);
+    row("ticks", "ticks / s", 0);
+    sec("rollback · per second");
+    row("rb", "rollbacks", 0); row("copy", "restore", SEC_BUDGET); row("resim", "resim", SEC_BUDGET);
+    sec("confirmed sim · worker thread · /s");
+    row("net", "conf ticks", 0); row("netms", "time", SEC_BUDGET); row("netburst", "max burst", SEC_BUDGET);
+    sec("render · per frame");
+    row("render", "total", FRAME_BUDGET); row("parse", "parse state", FRAME_BUDGET);
+    row("players", "players", FRAME_BUDGET); row("tiles", "tiles", FRAME_BUDGET);
+    row("crates", "crates", FRAME_BUDGET); row("zombies", "zombies", FRAME_BUDGET);
+    row("fx", "fx", FRAME_BUDGET); row("draw", "draw submit", FRAME_BUDGET);
+    row("hud", "hud dom", FRAME_BUDGET);
+    sec("gpu");
+    row("calls", "draw calls", 0); row("tris", "triangles", 0); row("dpr", "pixel ratio", 0);
+    sec("netcode");
+    row("win", "window", 0); row("lag", "input lag", 0); row("ff", "fast-fwd", 0); row("corr", "correction", 0);
+    sec("worst frame this second");
+    const w = document.createElement("div");
+    w.id = "pfWorst";
+    panel.appendChild(w);
+    sec("stalls > 100ms · this session");
+    const st = document.createElement("div");
+    st.id = "pfStalls";
+    st.style.cssText = "padding:3px 12px 10px; color:#7a8794; line-height:1.45; white-space:pre-line;";
+    panel.appendChild(st);
+    $("perfClose").onclick = () => perfOpen(false);
+  }
+  function setRow(id, text, ms) {
+    const r = perfRows[id];
+    r.v.textContent = text;
+    if (!r.budget) return;
+    const k = Math.min(1, ms / r.budget);
+    r.b.style.width = (k * 100).toFixed(1) + "%";
+    r.b.style.background = k > 0.9 ? "#ff7b72" : k > 0.5 ? "#ff9d4d" : "#8ec7ff";
+  }
+  function perfOpen(v) {
+    document.body.classList.toggle("perf-open", v);
+    try { localStorage.setItem("pd-perf", v ? "1" : "0"); } catch {}
+  }
+
+  // stall log: every frame gap > 100ms is recorded WITH its stage breakdown,
+  // kept in memory (globalThis.__stalls), and persisted to localStorage on
+  // the next perf flush — never during the stall frame itself. Survives a
+  // reload, so a freeze can be diagnosed after the fact.
+  const STALL_MS = 100, STALL_CAP = 100;
+  let stallLog = [];
+  try { stallLog = JSON.parse(localStorage.getItem("pd-stalls") || "[]"); } catch {}
+  globalThis.__stalls = stallLog;
+  let stallsDirty = false;
+  function recordStall(rec) {
+    stallLog.push(rec);
+    if (stallLog.length > STALL_CAP) stallLog.splice(0, stallLog.length - STALL_CAP);
+    stallsDirty = true;
+  }
+
+  function perfFlush(now) {
+    if (now - perf.lastFlush < 1000) return;
+    const f = Math.max(1, perf.frames);
+    const fps = perf.frames / ((now - perf.lastFlush) / 1000);
+    const sp = client.session.perfFlush(); // sim-side stages (console.js)
+    const rp = render.perfFlush();         // render-side stages (render.js)
+    const s = client.stats;
+    if (document.body.classList.contains("perf-open")) {
+      const gi = render.info();
+      const win = client.session.presentTick - client.session.confirmedTick;
+      const rb = s.rollbacks - perf.lastRb;
+      const avg = v => v / f;
+      const ms2 = v => v.toFixed(2) + "ms";
+      const ms1 = v => v.toFixed(1) + "ms";
+      const renderMs = Object.values(rp.sum).reduce((a, b) => a + b, 0);
+      $("pfFps").textContent = fps.toFixed(0);
+      $("pfCpu").textContent = `cpu ${avg(perf.work).toFixed(2)}ms/frame · ${perf.long} long`;
+      setRow("sim", ms2(avg(perf.sim)), avg(perf.sim));
+      setRow("step", ms2(avg(sp.stepMs)), avg(sp.stepMs));
+      setRow("ticks", `${perf.ticks}`, 0);
+      setRow("rb", `${rb}`, 0);
+      setRow("copy", ms1(sp.copyMs), sp.copyMs);
+      setRow("resim", `${ms1(sp.resimMs)}/${sp.resimTicks}t`, sp.resimMs);
+      setRow("net", `${sp.confirmTicks}`, 0);
+      setRow("netms", ms1(sp.confirmMs), sp.confirmMs);
+      setRow("netburst", ms1(sp.confirmMax), sp.confirmMax);
+      setRow("render", ms2(avg(renderMs)), avg(renderMs));
+      setRow("parse", ms2(avg(perf.parse)), avg(perf.parse));
+      for (const k of ["players", "tiles", "crates", "zombies", "fx", "draw"])
+        setRow(k, ms2(avg(rp.sum[k])), avg(rp.sum[k]));
+      setRow("hud", ms2(avg(perf.hud)), avg(perf.hud));
+      setRow("calls", `${gi.calls}`, 0);
+      setRow("tris", `${(gi.tris / 1000).toFixed(0)}k`, 0);
+      setRow("dpr", `${gi.dpr}x`, 0);
+      setRow("win", `${win}t`, 0);
+      setRow("lag", `${(client.session.stats.inputLag ?? 0).toFixed(1)}t`, 0);
+      setRow("ff", `${s.fastForwards ?? 0}`, 0);
+      setRow("corr", `${perf.corrMax.toFixed(2)}m`, 0);
+      const w = perf.worst, wr = w?.render ?? {};
+      $("pfWorst").innerHTML = w
+        ? `gap <b>${w.gap.toFixed(1)}ms</b> · worked ${w.work.toFixed(1)}ms\n` +
+          `sim <b>${w.sim.toFixed(1)}</b> (${w.resims} resim) · parse ${w.parse.toFixed(1)}\n` +
+          `players ${(wr.players ?? 0).toFixed(1)} · crates ${(wr.crates ?? 0).toFixed(1)} · zombies ${(wr.zombies ?? 0).toFixed(1)}\n` +
+          `draw <b>${(wr.draw ?? 0).toFixed(1)}</b> · fx ${(wr.fx ?? 0).toFixed(1)} · hud ${w.hud.toFixed(1)}\n` +
+          `unattributed <b>${Math.max(0, w.gap - w.work).toFixed(1)}</b> (gc / layout / off-frame)`
+        : "—";
+      $("pfStalls").innerHTML = stallLog.length
+        ? stallLog.slice(-5).reverse().map(s =>
+            `<b>${s.gap}ms</b> @ tick ${s.tick} — sim ${s.sim} (${s.resims} resim) · draw ${s.draw} · other ${s.other}`
+          ).join("\n") + `\n${stallLog.length} total · window.__stalls`
+        : "none";
+    }
+    if (stallsDirty) {
+      stallsDirty = false;
+      try { localStorage.setItem("pd-stalls", JSON.stringify(stallLog)); } catch {}
+    }
+    perf.frames = perf.ticks = perf.work = perf.sim = perf.parse = perf.hud = perf.long = 0;
+    perf.corrMax = 0;
+    perf.worst = null;
+    perf.lastRb = s.rollbacks;
+    perf.lastFlush = now;
+  }
+
+  perfPanelBuild();
+  $("perfTab").style.display = "block";
+  $("perfTab").onclick = () => perfOpen(true);
+  addEventListener("keydown", e => {
+    if ((e.key === "p" || e.key === "P") && !e.repeat) perfOpen(!document.body.classList.contains("perf-open"));
+  });
+  perfOpen(localStorage.getItem("pd-perf") === "1"); // closed by default; the tab (or P) opens it
+
+  const tickMs = 1000 / client.hz;
+  let acc = 0, last = performance.now();
+  function frame(now) {
+    const gap = now - last; // frame-to-frame period: catches GC and off-frame work too
+    acc += now - last; last = now;
+    acc = Math.min(acc, 150);
+    let stalled = false;
+    const resim0 = client.stats.resimmedTicks;
+    const t0 = performance.now();
+    // clock dilation: if our inputs land late at the arcade (prediction
+    // window smaller than network latency — e.g. after a fast-forward
+    // ratcheted it down), run the local clock ~3% fast until realigned;
+    // if they land early (window needlessly big), ~3% slow. Measured via
+    // input echo in the sealed frames (session.stats.inputLag).
+    const lag = client.session.stats.inputLag ?? 0;
+    const win0 = client.session.presentTick - client.session.confirmedTick;
+    // two dilation gears: gentle for ordinary drift, firm when the window
+    // is badly off (e.g. after an arcade hitch inflated it)
+    const stepMs = lag > 6 && win0 < 30 ? tickMs * 0.90
+                 : lag > 0.5 && win0 < 30 ? tickMs * 0.97
+                 : lag < -8 && win0 > 4 ? tickMs * 1.10
+                 : lag < -1.5 && win0 > 2 ? tickMs * 1.03
+                 : tickMs;
+    while (acc >= stepMs) {
+      // measure how far a rollback actually moves OUR box: the felt glitch
+      const dv = client.session.predicted.stateView();
+      const slot = Math.max(0, client.slot);
+      const px = dv.getFloat32(8 + slot * 40, true), pz = dv.getFloat32(16 + slot * 40, true);
+      const r = client.tick(keyBits());
+      if (r.stalled) { stalled = true; acc = 0; break; }
+      if (r.rolledBack) {
+        rollbackFlash = 8;
+        const dv2 = client.session.predicted.stateView();
+        const dx = dv2.getFloat32(8 + slot * 40, true) - px, dz = dv2.getFloat32(16 + slot * 40, true) - pz;
+        const corr = Math.hypot(dx, dz);
+        if (corr > perf.corrMax) perf.corrMax = corr;
+      }
+      for (const h of parseEvents(r.events)) {
+        // FX only for hits that read as impacts: players involved, or fast.
+        // Mega-collapses emit hundreds of crate scrapes per tick — capped.
+        if (h.kind === "hit") {
+          if (hitFx.length < 64 && (h.a < 4 || h.b < 4 || h.speed > 6)) hitFx.push({ ...h, born: r.tick });
+        } else if (h.kind === "boom") render.boom(h);
+      }
+      acc -= stepMs;
+      perf.ticks++;
+    }
+    const t1 = performance.now();
+
+    const sim = client.session.predicted;
+    const game = parseGame(sim);
+    const bodies = parseBodies(sim);
+    const t2 = performance.now();
+    render(bodies, game, client.slot, agedFx(client.session.presentTick));
+    const t3 = performance.now();
+
+    perf.frames++;
+    const frameResims = client.stats.resimmedTicks - resim0;
+    const simMs = t1 - t0, parseMs = t2 - t1;
+    perf.sim += simMs;
+    perf.parse += parseMs;
+
+    if (client.slot >= 0) {
+      youChip.querySelector(".score").textContent = game.scores[client.slot];
+      youChip.classList.toggle("dead", !game.alive[client.slot]);
+    }
+    // denominator = players actually in the room (vacant slots are parked
+    // by the sim and don't play), so a 3-human room reads "3 / 3 alive"
+    const aliveN = game.alive.reduce((a, b) => a + b, 0);
+    const presentN = game.present.reduce((a, b) => a + b, 0);
+    aliveChip.textContent = `${aliveN} / ${presentN} alive`;
+    const top = game.scores.map((sc, i) => [sc, i]).sort((a, b) => b[0] - a[0]).slice(0, 5)
+      .filter(([sc]) => sc > 0)
+      .map(([sc, i]) => `<span style="color:rgb(${PLAYER_COLORS[i]})">${SLOT_NAMES[i]}</span> ${sc}`)
+      .join(" · ");
+    topChip.innerHTML = top || "no scores yet";
+    let dropNote = "";
+    if (game.phase === 0 && game.nextDropTick !== 0xffffffff) {
+      const s = Math.max(0, Math.ceil((game.nextDropTick - game.roundTick) / client.hz));
+      dropNote = s <= 5 ? ` · <span id="dropWarn">floor drops in ${s}s</span>` : ` · next drop ${s}s`;
+    }
+    let boomNote = "";
+    if (client.slot >= 0) {
+      const cd = game.boomCd[client.slot];
+      const chg = game.charge[client.slot];
+      boomNote = chg > 0 ? ` · <span style="color:#ffb347">🌀 ${Math.round(100 * chg / 180)}%</span>`
+               : cd === 0 ? ` · <span style="color:#ffb347">💥 armed</span>`
+               : ` · 💥 ${Math.ceil(cd / client.hz)}s`;
+      const btn = $("boomBtn");
+      const cooling = cd > 0 && chg === 0;
+      if (btn.classList.contains("cooling") !== cooling) btn.classList.toggle("cooling", cooling);
+      const label = chg > 0 ? `<span>${Math.round(100 * chg / 180)}%</span>` : cooling ? `<span>${Math.ceil(cd / client.hz)}</span>` : "💥";
+      if (btn.innerHTML !== label) btn.innerHTML = label;
+    }
+    let m = game.npcAlive, hordeN = 0;
+    while (m) { hordeN += m & 1; m >>>= 1; }
+    const hordeNote = hordeN ? ` · <span style="color:#7fae5f">🧟 ${hordeN}</span>` : "";
+    info.innerHTML = `round <b>${game.round + 1}</b>${hordeNote}${boomNote}${dropNote}`;
+
+    const banner = $("banner");
+    if (game.phase === 1) {
+      banner.style.display = "flex";
+      banner.innerHTML = game.lastWinner === 0xff ? "DRAW"
+        : `<span style="color:rgb(${PLAYER_COLORS[game.lastWinner]})">${SLOT_NAMES[game.lastWinner].toUpperCase()} WINS THE ROUND</span>`;
+    } else {
+      banner.style.display = "none";
+    }
+
+    const flash = $("flash");
+    flash.classList.toggle("rollback", rollbackFlash-- > 0);
+    flash.classList.toggle("stalled", stalled);
+    $("stalledMsg").style.display = stalled ? "block" : "none";
+    const s = client.stats;
+    $("stTick").textContent = client.session.presentTick;
+    $("stConf").textContent = client.session.confirmedTick;
+    $("stRb").textContent = s.rollbacks;
+    $("stVerified").textContent = s.verified;
+    $("stMismatch").textContent = s.mismatches;
+
+    const t4 = performance.now();
+    perf.hud += t4 - t3;
+    perf.work += t4 - t0;
+    if (gap > 25) perf.long++;
+    // keep the second's worst frame with full attribution; unattributed gap
+    // time (gap - work) is GC, layout, or ws.onmessage catch-up between frames
+    if (!perf.worst || gap > perf.worst.gap) {
+      perf.worst = { gap, work: t4 - t0, sim: simMs, resims: frameResims,
+                     parse: parseMs, hud: t4 - t3, render: { ...render.lastFrame() } };
+    }
+    if (gap > 50) console.warn(
+      `[perf] ${gap.toFixed(0)}ms frame: sim ${simMs.toFixed(1)} (${frameResims} resim) · parse ${parseMs.toFixed(1)} · hud ${(t4 - t3).toFixed(1)}`,
+      { ...render.lastFrame() });
+    if (gap > STALL_MS) {
+      const r1 = v => Math.round(v * 10) / 10;
+      const lf = render.lastFrame();
+      recordStall({
+        at: new Date().toISOString(), tick: client.session.presentTick,
+        gap: r1(gap), work: r1(t4 - t0), other: r1(Math.max(0, gap - (t4 - t0))),
+        sim: r1(simMs), resims: frameResims, parse: r1(parseMs), hud: r1(t4 - t3),
+        players: r1(lf.players ?? 0), tiles: r1(lf.tiles ?? 0), crates: r1(lf.crates ?? 0),
+        zombies: r1(lf.zombies ?? 0), fx: r1(lf.fx ?? 0), draw: r1(lf.draw ?? 0),
+        win: client.session.presentTick - client.session.confirmedTick,
+      });
+    }
+    perfFlush(t4);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+const params = new URLSearchParams(location.search);
+if (params.has("room")) join_(params.get("room"));
+else showBrowser();
+</script>
+</body>
+</html>

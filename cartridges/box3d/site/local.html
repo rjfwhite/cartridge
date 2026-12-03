@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="description" content="Authoritative world and predicted client side by side — drag latency to 1s and watch rollback corrections rearrange the debris field.">
+<meta property="og:title" content="Box3D — prediction &amp; rollback · cartridge">
+<meta property="og:description" content="Authoritative world and predicted client side by side — drag latency to 1s and watch rollback corrections rearrange the debris field.">
+<meta property="og:image" content="https://rjfwhite.github.io/cartridge/web/thumbs/box3d-local.jpg">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<title>Box3D — prediction &amp; rollback · cartridge</title>
+<style>
+  :root { color-scheme: dark; }
+  body { background:#0b0b0c; color:#d6d3cb; font:14px/1.5 ui-monospace,Menlo,monospace; margin:0; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; color:#fff; }
+  h2 { font-size:14px; margin:24px 0 8px; color:#f3c157; }
+  .sub { color:#8a8578; margin:0 0 12px; }
+  .panel { background:#131315; border:1px solid #232326; border-radius:8px; padding:14px 16px; margin-bottom:16px; max-width:1040px; }
+  .views { display:flex; gap:20px; flex-wrap:wrap; }
+  .view { flex:1 1 300px; min-width:0; }
+  .view h3 { font-size:13px; margin:0 0 6px; color:#a29d92; font-weight:normal; }
+  canvas { background:#070708; border:2px solid #232326; border-radius:4px; display:block; width:100%; max-width:480px; height:auto; }
+  @media (max-width: 700px) { body { padding:12px; } .stats { grid-template-columns: 1fr; } }
+  canvas.rollback { border-color:#ff9d4d; }
+  .stats { margin-top:10px; display:grid; grid-template-columns: repeat(2, minmax(220px, 460px)); gap:0 40px; }
+  .stats div { display:flex; justify-content:space-between; }
+  .stats .v { color:#fff; }
+  .ok { color:#6fd18a; } .bad { color:#ff7b72; }
+  table { border-collapse:collapse; }
+  td { padding:1px 12px 1px 0; }
+  td.v { color:#fff; }
+  input[type=range] { vertical-align:middle; width:240px; }
+  body::after { content:""; display:block; height:8px; margin-top:28px; max-width:1000px;
+                border-top:1px solid #050505;
+                background:
+                  repeating-linear-gradient(90deg, transparent 0 16px, #0b0b0c 16px 24px),
+                  linear-gradient(180deg, #8a6420, #f3c157 45%, #b07d24); }
+</style>
+</head>
+<body>
+<h1>cartridge · Box3D</h1>
+<p class="sub">Erin Catto's Box3D compiled to a zero-import WASM module · same bytes run in wasmtime and this browser · snapshot = linear memory (27MB, C heap and all — 214 rigid bodies)</p>
+
+<div class="panel">
+  <h2 style="margin-top:0">cross-runtime determinism check</h2>
+  <p class="sub">same scenario as the native host's <b>demo 1</b>: seed 42, 600 scripted ticks of 3D physics. Values must equal the wasmtime output (reference from last native run: state <b>8265a4bd</b>, memory <b>f07f2b66</b>).</p>
+  <table>
+    <tr><td>module hash</td><td class="v" id="modHash">…</td></tr>
+    <tr><td>state hash after 600 ticks</td><td class="v" id="detState">running…</td></tr>
+    <tr><td>full linear-memory hash (27MB)</td><td class="v" id="detFull">…</td></tr>
+  </table>
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">live: two 3D worlds, prediction + rollback</h2>
+  <p class="sub">you are the <span style="color:#6fd18a">green cube</span> — WASD/arrows to roll around, Space to jump (on touch devices: left stick to roll, right button to jump). Input drives both worlds. Bot inputs reach the client <b id="delayLabel">20 ticks (~333ms)</b> late; it predicts hold-last and rolls back on misprediction (border flashes orange). Impacts emit cartridge events, drawn as expanding rings — colored by the player involved; the client's rings come from <i>predicted</i> events.</p>
+  <p class="sub">latency: <input type="range" id="delaySlider" min="1" max="60" value="20"></p>
+  <div class="views">
+    <div class="view">
+      <h3>authoritative server</h3>
+      <canvas id="cvServer" width="480" height="360"></canvas>
+    </div>
+    <div class="view">
+      <h3>client — predicted present (rolls back &amp; re-simulates)</h3>
+      <canvas id="cvClient" width="480" height="360"></canvas>
+    </div>
+  </div>
+  <div class="stats">
+    <div><span>tick</span><span class="v" id="stTick">0</span></div>
+    <div><span>rollbacks</span><span class="v" id="stRb">0</span></div>
+    <div><span>ticks re-simulated</span><span class="v" id="stResim">0</span></div>
+    <div><span>confirmed ticks verified vs server</span><span><span class="v ok" id="stVerified">0</span> / <span class="v bad" id="stMismatch">0</span> bad</span></div>
+  </div>
+</div>
+
+<div id="err" style="display:none; position:fixed; bottom:0; left:0; right:0; background:#3a1416; color:#ff7b72; padding:8px 16px; font:12px ui-monospace,monospace; white-space:pre-wrap;"></div>
+<script>
+  function showErr(msg) {
+    const el = document.getElementById("err");
+    el.style.display = "block";
+    el.textContent += msg + "\n";
+  }
+  addEventListener("error", e => showErr(`${e.message} @ ${e.filename}:${e.lineno}`));
+  addEventListener("unhandledrejection", e => showErr(`unhandled rejection: ${e.reason}`));
+</script>
+<script type="module">
+// This page is built ON the cartridge framework (js/console.js) — the same
+// modules that power the networked demo (box3d-online.html) and Node tests.
+import { Replica, PredictedSession, fnv32, hex } from "../../../js/console.js";
+import { parseBodies, parseHitEvents, createRenderer } from "./render.js";
+import { createTouchControls } from "./touch.js";
+
+function scriptedInput(tick, player) {
+  let x = (Math.imul(tick >>> 3, 2654435761) + Math.imul(player, 0x9e3779b9) + 12345) | 0;
+  x ^= x >>> 16;
+  x = Math.imul(x, 0x45d9f3b);
+  x ^= x >>> 16;
+  return x & 0xf;
+}
+const botInput = (t, p) => scriptedInput(t >>> 2, p); // bots turn every ~32 ticks
+
+const wasmBytes = new Uint8Array(await (await fetch("box3d.wasm")).arrayBuffer());
+document.getElementById("modHash").textContent = hex(fnv32(wasmBytes));
+const wasmModule = await WebAssembly.compile(wasmBytes.buffer);
+
+// ---------------------------------------------------------------------------
+// live demo: an in-page "server" Replica stands in for the wire; authoritative
+// frames are held back DELAY ticks before being pushed into the client's
+// PredictedSession (confirmed + predicted twin instances, batched rollback).
+let DELAY = 20;
+const server = await Replica.create(wasmModule);
+server.init(42);
+const session = await PredictedSession.create(wasmModule, { seed: 42, localSlot: 0 });
+const authQueue = [];
+let t = 0, rollbackFlash = 0;
+
+const delaySlider = document.getElementById("delaySlider");
+const delayLabel = document.getElementById("delayLabel");
+delaySlider.addEventListener("input", () => {
+  DELAY = +delaySlider.value;
+  delayLabel.textContent = `${DELAY} ticks (~${Math.round(DELAY * 1000 / 60)}ms)`;
+});
+
+const keys = new Set();
+addEventListener("keydown", e => {
+  keys.add(e.key.toLowerCase());
+  if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault();
+});
+addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+const touch = createTouchControls();
+const keyBits = () =>
+  ((keys.has(" ")) ? 0x01 : 0) |
+  ((keys.has("w") || keys.has("arrowup")) ? 0x02 : 0) |
+  ((keys.has("a") || keys.has("arrowleft")) ? 0x04 : 0) |
+  ((keys.has("d") || keys.has("arrowright")) ? 0x08 : 0) |
+  ((keys.has("s") || keys.has("arrowdown")) ? 0x10 : 0) |
+  touch.bits();
+
+// collision markers: each world draws its own hit events — the server's are
+// authoritative, the client's are *predicted* (cosmetic, may re-fire on
+// rollback, which is exactly what the framework allows)
+const FX_LIFE = 20; // ticks a marker lives
+const serverFx = [], clientFx = [];
+function agedFx(list, now) {
+  let w = 0;
+  for (const f of list) if (now - f.born < FX_LIFE) list[w++] = f;
+  list.length = w;
+  return list.map(f => ({ ...f, age: (now - f.born) / FX_LIFE }));
+}
+
+function tickOnce() {
+  const local = keyBits();
+  const frame = [local, botInput(t, 1), botInput(t, 2), botInput(t, 3)];
+  const nEv = server.step(frame);
+  for (const h of parseHitEvents(server.events(nEv))) serverFx.push({ ...h, born: t });
+  authQueue.push({ tick: t, frame, hash: server.stateHash() });
+  while (authQueue.length && authQueue[0].tick <= t - DELAY) {
+    const a = authQueue.shift();
+    session.pushAuthoritative(a.tick, a.frame, a.hash);
+  }
+  const r = session.advance(local);
+  if (r.rolledBack) rollbackFlash = 8;
+  for (const h of parseHitEvents(r.events)) clientFx.push({ ...h, born: r.tick });
+  t++;
+}
+
+// ---------------------------------------------------------------------------
+const renderServer = createRenderer(document.getElementById("cvServer"));
+const renderClient = createRenderer(document.getElementById("cvClient"));
+const cvClient = document.getElementById("cvClient");
+let acc = 0, last = performance.now();
+function frame(now) {
+  acc += now - last; last = now;
+  acc = Math.min(acc, 150);
+  while (acc >= 1000 / 60) { tickOnce(); acc -= 1000 / 60; }
+  renderServer(parseBodies(server), -1, agedFx(serverFx, t));
+  renderClient(parseBodies(session.predicted), -1, agedFx(clientFx, t));
+  cvClient.classList.toggle("rollback", rollbackFlash-- > 0);
+  document.getElementById("stTick").textContent = t;
+  document.getElementById("stRb").textContent = session.stats.rollbacks;
+  document.getElementById("stResim").textContent = session.stats.resimmedTicks;
+  document.getElementById("stVerified").textContent = session.stats.verified;
+  document.getElementById("stMismatch").textContent = session.stats.mismatches;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------------------------------------------------------------------------
+// determinism check (async so the live demo starts immediately):
+// identical scenario to the native host's demo 1 — init(42), 600 scripted ticks
+setTimeout(async () => {
+  const r = await Replica.create(wasmModule);
+  r.init(42);
+  for (let tt = 0; tt < 600; tt++)
+    r.step([0, 1, 2, 3].map(p => scriptedInput(tt, p)));
+  document.getElementById("detState").textContent = hex(r.stateHash());
+  document.getElementById("detFull").textContent = hex(r.fullHash());
+}, 100);
+</script>
+</body>
+</html>

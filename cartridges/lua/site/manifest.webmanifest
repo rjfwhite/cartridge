@@ -1,0 +1,15 @@
+{
+  "name": "ORBS",
+  "short_name": "ORBS",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "description": "Last orb standing on a shrinking disc — the whole game is Lua 5.4 running inside a zero-import wasm cartridge.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0b0c",
+  "theme_color": "#0b0b0c",
+  "cartridge": {
+    "module": "luacart.wasm",
+    "players": 8,
+    "hz": 60
+  }
+}

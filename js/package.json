@@ -1,0 +1,14 @@
+{
+  "name": "cartridge",
+  "version": "0.1.0",
+  "description": "Deterministic WASM simulation host for browser and Node: replication, snapshots, rollback, prediction",
+  "type": "module",
+  "main": "console.js",
+  "exports": {
+    ".": "./console.js"
+  },
+  "scripts": {
+    "test": "node test.mjs"
+  },
+  "license": "MIT"
+}
